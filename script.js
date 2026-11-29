@@ -34,10 +34,34 @@ function lightSt(i, j, ax) { const p = (S.time + (((i * 5 + j * 3) % 24) + 24) %
 function laneOf(ax, dir, idx) { return ax === 'v' ? idx * B + (dir > 0 ? LN : -LN) : idx * B + (dir > 0 ? -LN : LN); }
 function inBay(x, y) { const i = Math.round(x / B), j = Math.floor(y / B), rx = x - i * B, ry = y - j * B; if (rx > RW + .5 && rx < RW + 6.5 && ry >= 25 && ry <= 38 && hs(i, j, 1) > .6 && !(hs(i, j, 22) > .93)) return i + ',' + j; return null; }
 const onRoad = (x, y) => { const mx = ((x % B) + B) % B, my = ((y % B) + B) % B; return Math.min(mx, B - mx) < RW || Math.min(my, B - my) < RW; };
-const night = () => Math.max(0, Math.min(1, -Math.sin(S.time * TAU / 240) * 2));
-const wxp = () => Math.floor(S.time / 80) % 6;
+/* ---------- доба, погода, світло ---------- */
+const DAY = 360, SUNSET = 240;                 /* 240 с світлий день, 120 с ніч; 0 = схід сонця */
+const tod = () => (((S.time + (S.tod === undefined ? 42 : S.tod)) % DAY) + DAY) % DAY;
+function sunAng() {
+  const u = tod(); let el, az;
+  if (u < SUNSET) { el = 52 * Math.pow(Math.sin(Math.PI * u / SUNSET), 1.35); az = 86 + 188 * u / SUNSET; }
+  else { const v = (u - SUNSET) / (DAY - SUNSET); el = -30 * Math.sin(Math.PI * v); az = 274 + 172 * v; }
+  return { el, az: az * Math.PI / 180, u };
+}
+const night = () => Math.max(0, Math.min(1, (3 - sunAng().el) / 11));
+const wxT = () => S.time + (S.wx || 0);
+const wxp = () => ((Math.floor(wxT() / 80) % 6) + 6) % 6;
 const raining = () => wxp() === 1 || wxp() === 4;
 const foggy = () => wxp() === 3;
+/* хмарність змінюється плавно: перед дощем небо затягує, після дощу прояснюється */
+const COVER = [.22, 1, .46, .86, 1, .12];
+function cloudCover() {
+  const t = wxT() / 80, k = Math.floor(t), f = (t - k) * 80, at = n => COVER[((n % 6) + 6) % 6], c = at(k);
+  if (f > 68 && at(k + 1) > c) return c + (at(k + 1) - c) * (f - 68) / 12;
+  if (f < 12 && at(k - 1) > c) return at(k - 1) + (c - at(k - 1)) * f / 12;
+  return c;
+}
+function clockText() {
+  const u = tod(), h = u < SUNSET ? 6 + 14 * u / SUNSET : (20 + 10 * (u - SUNSET) / (DAY - SUNSET)) % 24, m = Math.floor(h % 1 * 6) * 10;
+  return Math.floor(h) + ':' + (m < 10 ? '0' : '') + m;
+}
+function dayIcon() { const { el, u } = sunAng(); return el < -4 ? '🌙' : cloudCover() > .8 ? '☁️' : el < 13 ? (u < 100 || u > 330 ? '🌅' : '🌇') : '☀️'; }
+function setTime(u, wxSlot) { S.tod = u - S.time; if (wxSlot !== undefined) S.wx = wxSlot * 80 + 14 - S.time; }
 const slip = () => raining() || S.season === 2;
 
 /* ---------- питання ---------- */
@@ -126,7 +150,7 @@ addEventListener('keydown', e => {
   const man = S.mode === 'manual';
   if (c === 'Space') act('hb'); else if (c === 'KeyI' || c === 'Enter') act('engine');
   else if (c === 'KeyQ') act('sL'); else if (c === 'KeyE') act('sR'); else if (c === 'KeyH') act('haz');
-  else if (c === 'KeyL') act('lights'); else if (c === 'KeyV') act('wipers'); else if (c === 'KeyB') act('belt'); else if (c === 'KeyC') S.horn = true; else if (c === 'KeyK') act('high'); else if (c === 'KeyF') { S.view = (S.view + 1) % 3; toast(['Вид із салону', 'Вид з капота', 'Вид ззовні'][S.view]); }
+  else if (c === 'KeyL') act('lights'); else if (c === 'KeyV') act('wipers'); else if (c === 'KeyB') act('belt'); else if (c === 'KeyC') S.horn = true; else if (c === 'KeyK') act('high'); else if (c === 'KeyG') { shadowsOn = !shadowsOn; toast(shadowsOn ? 'Тіні увімкнено' : 'Тіні вимкнено (легша графіка)'); } else if (c === 'KeyF') { S.view = (S.view + 1) % 3; toast(['Вид із салону', 'Вид з капота', 'Вид ззовні'][S.view]); }
   else if (man && /^Digit[0-5]$/.test(c)) setGear(+c[5]); else if (man && c === 'KeyR') setGear(-1);
 });
 addEventListener('keyup', e => { keys.Shift = e.shiftKey; if (MAP[e.code]) keys[MAP[e.code]] = false; if (e.code.startsWith('Arrow')) keys[e.code] = false; if (e.code === 'KeyC') S.horn = false; });
@@ -146,7 +170,6 @@ function audioInit() {
 function thud() { if (!AC) return; try { const o = AC.createOscillator(), v = AC.createGain(); o.type = 'sawtooth'; o.frequency.value = 70; v.gain.setValueAtTime(.3, AC.currentTime); v.gain.exponentialRampToValueAtTime(.001, AC.currentTime + .5); o.connect(v); v.connect(AC.destination); o.start(); o.stop(AC.currentTime + .5); } catch (e) { } }
 
 /* ---------- ДТП / частинки ---------- */
-function burst(x, y, n) { for (let k = 0; k < n; k++) parts.push({ x, y, z: .5 + Math.random() * .6, vx: (Math.random() - .5) * 9, vy: (Math.random() - .5) * 9, vz: Math.random() * 5, l: 1 + Math.random() * 1.5, m: 2.5, s: Math.random() < .45 }); }
 function circles(a) { const s = Math.sin(a.h), c = Math.cos(a.h), r = a.w * .6; return [-.33, 0, .33].map(k => [a.x + s * a.l * k, a.y + c * a.l * k, r]); }
 function hit(a, b) { if (Math.hypot(a.x - b.x, a.y - b.y) > (a.l + b.l) / 2 + 1) return false; for (const p of circles(a)) for (const q of circles(b)) if (Math.hypot(p[0] - q[0], p[1] - q[1]) < p[2] + q[2]) return true; return false; }
 function crashCar(c) { if (c.cr) return; c.cr = true; c.crt = 9; c.v = 0; c.brake = false; }
@@ -365,6 +388,7 @@ function aiStep(c, dt, veh) {
 
 /* ---------- фізика гравця ---------- */
 function update(dt) {
+  S.wet = raining() && S.season !== 2 ? Math.min(1, (S.wet || 0) + dt / 7) : Math.max(0, (S.wet || 0) - dt / 75);
   S.time += dt; S.blink = (S.blink + dt) % .9; S.shake = Math.max(0, S.shake - dt * 1.5); S.flash = Math.max(0, S.flash - dt * 2.5);
   const man = S.mode === 'manual', up = keys.ArrowUp ? 1 : 0, dn = keys.ArrowDown ? 1 : 0;
   let thr, br, d;
@@ -416,7 +440,7 @@ function update(dt) {
     }
     c.pf = f;
   }
-  for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; if (p.s) p.vz -= 9 * dt; else { p.vx *= .98; p.vy *= .98; } p.l -= dt; if (p.l <= 0 || p.z < 0) parts.splice(i, 1); }
+  wheelFx(dt); stepParts(dt);
   rules(dt, sp); extra(dt, sp); extra2(dt, sp); upd5(dt, sp);
   if (S.sL || S.sR || S.haz) { if (S.blink < dt && AC) { } }
 }
@@ -468,6 +492,16 @@ const glc = document.createElement('canvas');
 const GL = glc.getContext('webgl', { antialias: true, alpha: false, preserveDrawingBuffer: true });
 if (!GL) setTimeout(() => toast('Цей браузер не підтримує WebGL. Увімкни апаратне прискорення.', 'bad'), 100);
 let PRG, VBO, U = {}, A = {}, WHITE, GLOWT;
+const STRIDE = 11;
+let PSF = .8, GSF = .8, SUNW = [0, 0, 1], CASTONLY = false, CASTING = false, SUNSIDE = [1, 0];
+const solidNo_ = new Map(), cast_ = new Map();
+function mkProg(vs, fs, attrs) {
+  const sh = (type, src) => { const s = GL.createShader(type); GL.shaderSource(s, src); GL.compileShader(s); if (!GL.getShaderParameter(s, GL.COMPILE_STATUS)) throw new Error(GL.getShaderInfoLog(s)); return s; };
+  const pr = GL.createProgram(); GL.attachShader(pr, sh(GL.VERTEX_SHADER, vs)); GL.attachShader(pr, sh(GL.FRAGMENT_SHADER, fs));
+  attrs.forEach((a, n) => GL.bindAttribLocation(pr, n, a)); GL.linkProgram(pr);
+  if (!GL.getProgramParameter(pr, GL.LINK_STATUS)) throw new Error(GL.getProgramInfoLog(pr));
+  return pr;
+}
 class Buf { constructor() { this.a = new Float32Array(600); this.n = 0; }
   room(k) { if (this.n + k > this.a.length) { const b = new Float32Array(Math.max(this.a.length * 2, this.n + k)); b.set(this.a); this.a = b; } } }
 const POOL = []; let poolN = 0; const newBuf = () => { const b = POOL[poolN] || (POOL[poolN] = new Buf()); poolN++; b.n = 0; return b; };
@@ -488,31 +522,55 @@ function tex(key, w, h, draw, repeat) {
   t = mkTex(cv, repeat); TEX.set(key, t); return t;
 }
 function glInit() {
-  const sh = (type, src) => { const s = GL.createShader(type); GL.shaderSource(s, src); GL.compileShader(s); if (!GL.getShaderParameter(s, GL.COMPILE_STATUS)) throw new Error(GL.getShaderInfoLog(s)); return s; };
-  PRG = GL.createProgram();
-  GL.attachShader(PRG, sh(GL.VERTEX_SHADER, `attribute vec3 p;attribute vec2 t;attribute vec4 c;attribute float lit;
-uniform vec4 k;varying vec2 vt;varying vec4 vc;varying float vf;varying float vl;
-void main(){float n=0.15,fr=900.0,f=p.z;gl_Position=vec4(p.x*k.x,p.y*k.y+f*k.z,f*(fr+n)/(fr-n)-2.0*fr*n/(fr-n),f);vt=t;vc=c;vf=f;vl=lit;}`));
-  GL.attachShader(PRG, sh(GL.FRAGMENT_SHADER, `precision mediump float;uniform sampler2D s;uniform vec3 fog;uniform float fd,dark,cut,add,headl;varying vec2 vt;varying vec4 vc;varying float vf;varying float vl;
+  PRG = mkProg(`attribute vec3 p;attribute vec2 t;attribute vec4 c;attribute float lit;attribute float sf;
+uniform vec4 k;uniform vec3 lr,lu,ld,org;uniform vec2 rd;varying vec2 vt;varying vec4 vc;varying float vf;varying float vl;varying float vs;varying vec3 vsh;
+void main(){float n=0.15,fr=900.0,f=p.z;gl_Position=vec4(p.x*k.x,p.y*k.y+f*k.z,f*(fr+n)/(fr-n)-2.0*fr*n/(fr-n),f);vt=t;vc=c;vf=f;vl=lit;
+float off=sf>1.5?2.4:0.0;vs=sf>1.5?0.62:sf;
+vsh=vec3((dot(p,lr)-org.x)/rd.x*0.5+0.5,(dot(p,lu)-org.y)/rd.x*0.5+0.5,-(dot(p,ld)+0.26+off-org.z)/rd.y*0.5+0.5);}`, `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D s,sm;uniform vec3 fog,amb,sunc;uniform float fd,dark,cut,add,headl,shOn,texel;
+varying vec2 vt;varying vec4 vc;varying float vf;varying float vl;varying float vs;varying vec3 vsh;
+float tap(vec2 o){vec3 e=texture2D(sm,vsh.xy+o*texel).rgb;return step(vsh.z,dot(e,vec3(1.0,1.0/255.0,1.0/65025.0)));}
 void main(){vec4 q=texture2D(s,vt)*vc;if(q.a<cut)discard;float m=clamp(vf/fd,0.0,1.0);m=pow(m,1.4);
 if(add>0.5){gl_FragColor=vec4(q.rgb,q.a*(1.0-m*0.8));return;}
-float d=dark*(1.0-vl)*(1.0-headl*clamp(1.0-vf/45.0,0.0,1.0)*0.75);vec3 col=mix(q.rgb,vec3(0.02,0.03,0.10),d);
-gl_FragColor=vec4(mix(col,fog,m*(1.0-vl*0.5)),q.a);}`));
-  GL.linkProgram(PRG); GL.useProgram(PRG);
-  for (const n of ['p', 't', 'c', 'lit']) { A[n] = GL.getAttribLocation(PRG, n); GL.enableVertexAttribArray(A[n]); }
-  for (const n of ['k', 'fog', 'fd', 'dark', 'cut', 'add', 'headl']) U[n] = GL.getUniformLocation(PRG, n);
+float sh=1.0;
+if(shOn>0.5&&vs>0.001){vec2 e=abs(vsh.xy-0.5)*2.0;float edge=max(e.x,e.y);
+if(edge<1.0){sh=(tap(vec2(-0.7,-0.3))+tap(vec2(0.3,-0.7))+tap(vec2(0.7,0.3))+tap(vec2(-0.3,0.7))+tap(vec2(0.0)))*0.2;sh=mix(sh,1.0,smoothstep(0.82,1.0,edge));}}
+vec3 light=amb+sunc*vs*sh;
+vec3 col=q.rgb*mix(light,vec3(1.0),clamp(vl,0.0,1.0));
+float d=dark*(1.0-vl)*(1.0-headl*clamp(1.0-vf/45.0,0.0,1.0)*0.75);col=mix(col,vec3(0.02,0.03,0.10),d);
+gl_FragColor=vec4(mix(col,fog,m*(1.0-vl*0.5)),q.a);}`, ['p', 't', 'c', 'lit', 'sf']);
+  GL.useProgram(PRG);
+  for (const n of ['p', 't', 'c', 'lit', 'sf']) { A[n] = GL.getAttribLocation(PRG, n); GL.enableVertexAttribArray(A[n]); }
+  for (const n of ['k', 'fog', 'fd', 'dark', 'cut', 'add', 'headl', 'amb', 'sunc', 'shOn', 'texel', 'lr', 'lu', 'ld', 'org', 'rd', 's', 'sm']) U[n] = GL.getUniformLocation(PRG, n);
+  GL.uniform1i(U.s, 0); GL.uniform1i(U.sm, 1);
+  shadowInit(); GL.useProgram(PRG);
   VBO = GL.createBuffer();
   const w = document.createElement('canvas'); w.width = w.height = 4; const wx = w.getContext('2d'); wx.fillStyle = '#fff'; wx.fillRect(0, 0, 4, 4); WHITE = mkTex(w);
   GLOWT = tex('glow', 64, 64, () => { const gr = X.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.35, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); X.fillStyle = gr; X.fillRect(0, 0, 64, 64); });
 }
 /* вершина у координатах камери: праворуч, вгору, вперед */
-function vtx(arr, p, u, v, c, a, lit) { arr.room(10); const f = arr.a, n = arr.n, dx = p[0] - CX, dy = p[1] - CY; f[n] = dx * COS - dy * SIN; f[n + 1] = p[2] - CZ; f[n + 2] = dx * SIN + dy * COS; f[n + 3] = u; f[n + 4] = v; f[n + 5] = c[0] / 255; f[n + 6] = c[1] / 255; f[n + 7] = c[2] / 255; f[n + 8] = a; f[n + 9] = lit; arr.n = n + 10; }
+function vtx(arr, p, u, v, c, a, lit) { arr.room(11); const f = arr.a, n = arr.n, dx = p[0] - CX, dy = p[1] - CY; f[n] = dx * COS - dy * SIN; f[n + 1] = p[2] - CZ; f[n + 2] = dx * SIN + dy * COS; f[n + 3] = u; f[n + 4] = v; f[n + 5] = c[0] / 255; f[n + 6] = c[1] / 255; f[n + 7] = c[2] / 255; f[n + 8] = a; f[n + 9] = lit; f[n + 10] = PSF; arr.n = n + 11; }
 function bucket(m, key) { let a = m.get(key); if (!a) m.set(key, a = newBuf()); return a; }
 const FULL = [[0, 1], [1, 1], [1, 0], [0, 0]];
+/* наскільки грань повернута до сонця (0 — у тіні) */
+function faceSun(P) {
+  const a = P[0], b = P[1]; let nx = 0, ny = 0, nz = 0, L = 0;
+  for (let k = 2; k < P.length && L < 1e-6; k++) { const c = P[k], ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2]; nx = uy * vz - uz * vy; ny = uz * vx - ux * vz; nz = ux * vy - uy * vx; L = Math.hypot(nx, ny, nz); }
+  if (L < 1e-9) return .7;
+  if (nx * (CX - a[0]) + ny * (CY - a[1]) + nz * (CZ - a[2]) < 0) L = -L;
+  const d = (nx * SUNW[0] + ny * SUNW[1] + nz * SUNW[2]) / L;
+  return d > 0 ? Math.min(1, d * 3.2) * (.5 + .5 * d) : 0;
+}
 /* опуклий багатокутник; o: {tex, uv, a, lit, add} */
 function poly(P, rgb, o) {
   o = o || {}; const t = o.tex || WHITE, al = o.a === undefined ? 1 : o.a; let arr;
-  if (o.add) { arr = newBuf(); glow_.push({ t, arr }); } else if (al < 1) { arr = newBuf(); const m = P[0], d = Math.hypot(m[0] - CX, m[1] - CY); glass_.push({ t, arr, d }); } else arr = bucket(solid_, t);
+  PSF = o.bb ? 2 : faceSun(P);
+  if (o.add) { arr = newBuf(); glow_.push({ t, arr }); } else if (CASTONLY) arr = bucket(cast_, t); else if (al < 1) { arr = newBuf(); const m = P[0], d = Math.hypot(m[0] - CX, m[1] - CY); glass_.push({ t, arr, d }); } else arr = bucket(o.bb ? solidNo_ : solid_, t);
   for (let i = 1; i < P.length - 1; i++) for (const k of [0, i, i + 1]) vtx(arr, P[k], o.uv ? o.uv[k][0] : 0, o.uv ? o.uv[k][1] : 0, rgb, al, o.lit || 0);
 }
 const hex = {}; function col(c) { if (typeof c !== 'string') return c; let v = hex[c]; if (v) return v; if (c[0] === '#') { let s = c.slice(1); if (s.length === 3) s = s.replace(/./g, '$&$&'); v = [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16), 1]; } else { const n = c.match(/[\d.]+/g).map(Number); v = [n[0], n[1], n[2], n.length > 3 ? n[3] : 1]; } return hex[c] = v; }
@@ -521,6 +579,7 @@ function flat(P, c, o) {
   const z = P[0][2], q = col(c);
   if (z > .2) return poly(P, q, Object.assign({ a: q[3] === undefined ? 1 : q[3] }, o));
   const arr = bucket(ground_, Math.round(z * 1000)), al = q[3] === undefined ? 1 : q[3];
+  PSF = GSF;
   for (let i = 1; i < P.length - 1; i++) for (const k of [0, i, i + 1]) vtx(arr, P[k], 0, 0, q, al, 0);
 }
 const rect = (x0, y0, x1, y1, c, z = 0) => flat([[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], c);
@@ -532,7 +591,7 @@ function box(cx, cy, yw, w, l, z0, z1, rgb, o) {
   const C = (a, b) => [cx + c * a * hw + s * b * hl, cy - s * a * hw + c * b * hl];
   const Q = [C(-1, 1), C(1, 1), C(1, -1), C(-1, -1)], N = [[s, c], [c, -s], [-s, -c], [-c, s]];
   for (let n = 0; n < 4; n++) {
-    const a = Q[n], b = Q[(n + 1) % 4], sh = .76 + .24 * (N[n][0] * .5 + N[n][1] * .8);
+    const a = Q[n], b = Q[(n + 1) % 4], sh = .9 + .1 * (N[n][0] * .5 + N[n][1] * .8);
     poly([[a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1]], mul(rgb, Math.min(1.05, sh)), o);
   }
   poly(Q.map(p => [p[0], p[1], z1]), mul(rgb, o.top || 1.08), o.a !== undefined ? { a: o.a } : { lit: o.lit });
@@ -560,14 +619,18 @@ function decal(x, y, z, w, h, nx, ny, t, o) {
 }
 /* картинка, повернута до камери (знаки, люди) */
 function sprite(wx, wy, z, w, h, t, o) {
-  const hx = COS * w / 2, hy = -SIN * w / 2;
-  poly([[wx - hx, wy - hy, z], [wx + hx, wy + hy, z], [wx + hx, wy + hy, z + h], [wx - hx, wy - hy, z + h]], [255, 255, 255], Object.assign({ tex: t, uv: FULL }, o));
+  const hx = COS * w / 2, hy = -SIN * w / 2, add = o && o.add, al = o && o.a !== undefined ? o.a : 1;
+  poly([[wx - hx, wy - hy, z], [wx + hx, wy + hy, z], [wx + hx, wy + hy, z + h], [wx - hx, wy - hy, z + h]], [255, 255, 255], Object.assign({ tex: t, uv: FULL, bb: add ? 0 : 1 }, o));
+  if (!add && al >= 1 && CASTING && Math.abs(wx - CX) < 75 && Math.abs(wy - CY) < 75) {
+    const sx = SUNSIDE[0] * w / 2, sy = SUNSIDE[1] * w / 2, was = CASTONLY; CASTONLY = true;
+    poly([[wx - sx, wy - sy, z], [wx + sx, wy + sy, z], [wx + sx, wy + sy, z + h], [wx - sx, wy - sy, z + h]], [255, 255, 255], { tex: t, uv: FULL }); CASTONLY = was;
+  }
 }
 function bill(wx, wy, wz, key, w, h, k, draw, o) {
-  if ((wx - CX) * SIN + (wy - CY) * COS < -1) return;
+  if ((wx - CX) * SIN + (wy - CY) * COS < -16) return;
   sprite(wx, wy, wz, w, h, tex(key, Math.ceil(w * k), Math.ceil(h * k), (pw, ph) => draw(pw / 2, ph - 2, k)), o);
 }
-function lamp3(x, y, z, r, rgb, a = .8) { sprite(x, y, z - r, r * 2, r * 2, GLOWT, { add: 1, a: 1 }); const q_ = glow_[glow_.length - 1].arr, g_ = q_.a; for (let i = 0; i < q_.n; i += 10) { g_[i + 5] = rgb[0] / 255; g_[i + 6] = rgb[1] / 255; g_[i + 7] = rgb[2] / 255; g_[i + 8] = a; } }
+function lamp3(x, y, z, r, rgb, a = .8) { sprite(x, y, z - r, r * 2, r * 2, GLOWT, { add: 1, a: 1 }); const q_ = glow_[glow_.length - 1].arr, g_ = q_.a; for (let i = 0; i < q_.n; i += 11) { g_[i + 5] = rgb[0] / 255; g_[i + 6] = rgb[1] / 255; g_[i + 7] = rgb[2] / 255; g_[i + 8] = a; } }
 
 function circ(x, y, r, c) { X.fillStyle = c; X.beginPath(); X.arc(x, y, r, 0, 7); X.fill(); }
 function txt(t, x, y, s, c) { X.fillStyle = c; X.font = 'bold ' + s + 'px sans-serif'; X.textAlign = 'center'; X.textBaseline = 'middle'; X.fillText(t, x, y); }
@@ -620,6 +683,7 @@ function camB(x, y, k) { const r = .4 * k; if (r < 1.5) return; X.fillStyle = '#
 function carItems(c, mini) {
   const T = TY[c.ty], s = Math.sin(c.h), co = Math.cos(c.h);
   let col = c.col; if (T.sbus) col = [245, 200, 20]; if (T.taxi) col = [235, 200, 30]; if (T.police) col = [235, 235, 240]; if (T.amb) col = [245, 245, 245];
+  if (!mini && !CASTONLY && Math.abs(c.x - CX) + Math.abs(c.y - CY) < 110) { blob(c.x, c.y, c.h, c.w * 1.34, c.l * 1.14, .17); blob(c.x, c.y, c.h, c.w * 1.06, c.l * .99, .26); }
   if (!mini) for (const sx of [-1, 1]) for (const sy of [-.62, .62]) box(c.x + co * sx * c.w * .5 + s * sy * c.l * .5, c.y - s * sx * c.w * .5 + co * sy * c.l * .5, c.h, .28, .75, 0, .6, [12, 12, 14]);
   box(c.x, c.y, c.h, c.w * .8, c.l * .9, .15, .45, [20, 20, 22]);
   box(c.x, c.y, c.h, c.w, c.l, .35, T.b, col);
@@ -648,6 +712,7 @@ function lightB3(st, x, y) {
 }
 const regB3 = (st, x, y) => bill(x, y, 0, 'rg_' + st, 2.2, 2.5, 64, (a, b, k) => regB(st, a, b, k));
 function pedB3(p, x, y, z = 0) {
+  if (z < .1 && Math.abs(x - CX) + Math.abs(y - CY) < 55) blob(x, y, 0, p.k === 3 ? .7 : .62, p.k === 3 ? .9 : .62, .26);
   const ph = p.hit ? 0 : Math.floor((((p.ph || 0) % TAU) + TAU) % TAU / TAU * 8);
   bill(x, y, z, 'p_' + p.k + p.col + ph + (p.hit ? 'h' : ''), 2.6, 2, 60, (a, b, k) => pedB({ k: p.k, col: p.col, ph: ph * TAU / 8, hit: p.hit }, a, b, k));
 }
@@ -685,10 +750,11 @@ function house(cx, cy, w, l, z0, z1, rgb, style) {
   const x0 = cx - w / 2, x1 = cx + w / 2, y0 = cy - l / 2, y1 = cy + l / 2, far = Math.hypot(cx - CX, cy - CY) > 260;
   const F = [[[x0, y1], [x1, y1], [0, 1]], [[x1, y1], [x1, y0], [1, 0]], [[x1, y0], [x0, y0], [0, -1]], [[x0, y0], [x0, y1], [-1, 0]]];
   for (const [a, b, n] of F) {
-    if ((CX - (a[0] + b[0]) / 2) * n[0] + (CY - (a[1] + b[1]) / 2) * n[1] <= 0) continue;
+    const seen = (CX - (a[0] + b[0]) / 2) * n[0] + (CY - (a[1] + b[1]) / 2) * n[1] > 0;
+    if (!seen && far) continue;
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]), P = [[a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1]], U_ = Math.round(len / 3) / 4, V = Math.round((z1 - z0) / 3) / 4, uv = [[0, V], [U_, V], [U_, 0], [0, 0]];
-    poly(P, mul(rgb, .8 + .2 * (n[0] * .5 + n[1] * .8)), { tex: facade(style), uv });
-    if (nightV > .25 && !far) poly(P.map(p => [p[0] + n[0] * .04, p[1] + n[1] * .04, p[2]]), [255, 255, 255], { tex: facade(style, true), uv, add: 1, a: nightV });
+    poly(P, mul(rgb, .92 + .08 * (n[0] * .5 + n[1] * .8)), { tex: facade(style), uv });
+    if (nightV > .25 && !far && seen) poly(P.map(p => [p[0] + n[0] * .04, p[1] + n[1] * .04, p[2]]), [255, 255, 255], { tex: facade(style, true), uv, add: 1, a: nightV });
   }
   poly([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [95, 98, 105]);
   if (z1 > 18) { box(cx - w / 5, cy, 0, w / 5, l / 4, z1, z1 + 2, [120, 122, 128]); box(cx + w / 4, cy + l / 5, 0, .3, .3, z1, z1 + 5, [80, 80, 85]); }
@@ -911,67 +977,296 @@ function tunnelB(i, j) {
   }
 }
 
-/* ---------- ТЦ з великою парковкою ---------- */
-const MROWS = [[9, 14.5, 1], [22, 27.5, -1], [27.5, 33, 1], [40.5, 46, -1], [46, 51.5, 1], [59, 64.5, -1]], MN = 24, MU = 21.6, MW = 3.2;
-const aisleCol = k => k === 11 || k === 12; /* центральний проїзд до входу */
+/* ---------- торгові центри: чотири різні, кожен зі своєю парковкою ---------- */
+const MALLS = [
+  { name: 'ТРЦ «ЛАЗУР»', bg: '#0e6e8c', park: 'tight', free: 28, tip: 'тісні місця', ground: '#3b3d44', line: '#e8e8e8' },
+  { name: 'ПАСАЖ «СОНЯЧНИЙ»', bg: '#9a4a1c', park: 'angle', free: 27, tip: 'коса парковка', ground: '#77706a', line: '#f6ecd2' },
+  { name: 'ТРЦ «КВАНТ»', bg: '#241a4a', park: 'cols', free: 26, tip: 'колони та вузькі проїзди', ground: '#26272d', line: '#f4d03f' },
+  { name: 'ЕКОМОЛ «КАШТАН»', bg: '#2e5e30', park: 'parallel', free: 26, tip: 'тільки паралельна парковка', ground: '#59605a', line: '#e4efd8' }];
 function isMall(i, j) {
   if (hs(i, j, 110) < .9) return false;
   if (railB(i, j) || tunB(i, j) || isWater(i, j) || isWater(i - 1, j) || hs(i, j, 8) > .88) return false;
   return !(hs(i, j, 1) > .6 || hs(i, j, 60) > .8 || hs(i, j, 31) > .8 || hs(i + 1, j, 7) > .82 || hs(i + 1, j, 80) > .85 || hs(i + 1, j, 50) > .9);
 }
-const isleCol = k => k === 5 || k === 18; /* острівці з деревами */
-const spotFree = (i, j, r, k) => !aisleCol(k) && !isleCol(k) && hs(i * 31 + r, j * 17 + k, 160) > .6;
-const spotRect = (i, j, r, k) => [i * B + MU + k * MW, j * B + MROWS[r][0], i * B + MU + (k + 1) * MW, j * B + MROWS[r][1]];
+const mallType = (i, j) => (hs(i, j, 163) * 4) | 0;
+/* розкладка парковки: v — відстань від південної дороги, u — від західної */
+const LOTS = new Map(), SIDES = [[15, 55.8], [64.2, 105]], TILT = 55 * PI / 180;
+function lotOf(i, j) {
+  const key = i + ',' + j; let L_ = LOTS.get(key); if (L_) return L_;
+  const type = mallType(i, j), kind = MALLS[type].park, X0 = i * B, Y0 = j * B, spots = [], posts = [], lines = [];
+  const add = (u, v, h, w, l, row) => spots.push({ x: X0 + u, y: Y0 + v, h, w, l, row, free: false });
+  if (kind === 'tight' || kind === 'cols') {
+    const w = kind === 'tight' ? 2.55 : 2.6, rows = [[14.6, 0], [19.8, PI], [31.4, PI], [36.6, 0], [48.2, 0], [53.4, PI]];
+    rows.forEach(([v, h], r) => {
+      for (const [a, b] of SIDES) {
+        let u = a, n = 0;
+        while (u + w <= b + .01) {
+          if (kind === 'cols' && n % 3 === 0) { if (r % 2 === 0) posts.push({ x: X0 + u + .35, y: Y0 + v + 5.2, pillar: 1 }); u += .7; if (u + w > b + .01) break; }
+          add(u + w / 2, v + 2.6, h, w, 5.2, r); u += w; n++;
+        }
+        if (kind === 'tight' && r % 2 === 0) posts.push({ x: X0 + (a < 60 ? a - 1.1 : b + .9), y: Y0 + v + 5.2, isle: 1 });
+      }
+      if (r % 2 === 0) for (const [a, b] of SIDES) lines.push([a, v + 5.13, b, v + 5.27]);
+    });
+  } else if (kind === 'angle') {
+    const w = 2.6, l = 5.2, rh = l * Math.sin(TILT) + w * Math.cos(TILT), step = w / Math.sin(TILT);
+    [14.2, 14.2 + rh, 32.4, 32.4 + rh, 50.6, 50.6 + rh].forEach((v, r) => {
+      const lean = [1, -1, -1, 1, 1, -1][r], h = Math.atan2(lean * Math.cos(TILT), Math.sin(TILT)) + (r % 2 ? PI : 0);
+      for (const [a, b] of SIDES) for (let u = a + 2.5; u + 2.5 <= b; u += step) add(u + step / 2 - .6, v + rh / 2, h, w, l, r);
+    });
+    for (const v of [14.2 + rh, 32.4 + rh, 50.6 + rh]) for (const [a, b] of SIDES) lines.push([a, v - .07, b, v + .07]);
+  } else {
+    [14.2, 16.6, 24.8, 27.2, 35.4, 37.8, 46, 48.4, 56.6, 59].forEach((v, r) => {
+      for (const [a, b] of SIDES) { for (let k = 0; k < 7; k++) add(a + 1.0 + k * 5.7 + 2.85, v + 1.2, PI / 2, 2.4, 5.7, r); if (r % 2 === 0) posts.push({ x: X0 + a + .1, y: Y0 + v + 2.4, isle: 1, small: 1 }); }
+      if (r % 2 === 0) for (const [a, b] of SIDES) lines.push([a + 1.5, v + 2.33, b, v + 2.47]);
+    });
+  }
+  /* вільних місць дуже мало, і жодного в першому ряду біля в’їзду */
+  const order = spots.map((s, n) => [hs(i * 13 + n, j * 7 - n, 190), n]).filter(q => spots[q[1]].row > 1).sort((a, b) => a[0] - b[0]);
+  /* спершу так, щоб два вільні місця не стояли впритул одне до одного */
+  const taken = [], need = MALLS[type].free;
+  const touch = (a, b) => { const dy = Math.abs(a.y - b.y), dx = Math.abs(a.x - b.x); return dy < .6 ? dx < (kind === 'parallel' ? 6.5 : a.w * 1.75) : kind !== 'parallel' && dy < 5.6 && dx < 1.6; };
+  for (const strict of [true, false]) for (const [, n] of order) { if (taken.length >= need) break; const s = spots[n]; if (s.free || strict && taken.some(o => touch(o, s))) continue; s.free = true; taken.push(s); }
+  spots.forEach((s, n) => {
+    if (s.free) return;
+    const q = hs(i + n, j * 3 + n, 191), ty = q > .78 ? 2 : q > .56 ? 1 : 0, par = kind === 'parallel', shift = (hs(n, i, 192) - .5) * (par ? .3 : .16);
+    s.car = { x: s.x + (par ? shift : Math.cos(s.h) * shift), y: s.y - (par ? 0 : Math.sin(s.h) * shift), h: s.h + (hs(n, j, 193) > .5 && kind !== 'angle' ? PI : 0), l: TY[ty].l * .96, w: 1.76, v: 0, ty, col: COLS[(q * 97 | 0) % COLS.length], brake: false, dmg: 0, park: 1 };
+  });
+  for (const p of posts) { p.h = 0; p.v = 0; p.w = p.pillar ? .55 : p.small ? 1.2 : 1.6; p.l = p.pillar ? .55 : p.small ? 1.6 : 8; }
+  L_ = { type, spots, posts, lines }; if (LOTS.size > 60) LOTS.clear(); LOTS.set(key, L_); return L_;
+}
 function mallCars(i, j) {
-  for (let r = 0; r < MROWS.length; r++) for (let k = 0; k < MN; k++) {
-    if (isleCol(k)) { const [a0, b0, a1, b1] = spotRect(i, j, r, k), x = (a0 + a1) / 2, y = (b0 + b1) / 2; if (Math.abs(x - S.x) < 75 && Math.abs(y - S.y) < 75) STAT.push({ x, y, h: 0, l: 4.6, w: 2.2, v: 0, isle: 1 }); continue; }
-    if (aisleCol(k) || spotFree(i, j, r, k)) continue; const [x0, y0, x1, y1] = spotRect(i, j, r, k), x = (x0 + x1) / 2, y = (y0 + y1) / 2;
-    if (Math.abs(x - S.x) > 75 || Math.abs(y - S.y) > 75) continue;
-    const q = hs(r + i, k + j, 161), ty = q > .8 ? 2 : q > .6 ? 1 : 0;
-    STAT.push({ x: x + (q - .5) * .2, y, h: hs(k, r, 162) > .5 ? 0 : PI, l: TY[ty].l * .96, w: 1.78, v: 0, ty, col: COLS[(q * 97 | 0) % COLS.length], brake: false, dmg: 0, park: 1 });
+  const L_ = lotOf(i, j), near = o => Math.abs(o.x - S.x) < 72 && Math.abs(o.y - S.y) < 72;
+  for (const s of L_.spots) if (s.car && near(s.car)) STAT.push(s.car);
+  for (const p of L_.posts) if (near(p)) STAT.push(p);
+}
+
+/* ---------- спільні деталі ТРЦ ---------- */
+const RESTO = [['🍣 СУШІ «ХВИЛЯ»', '#9b1c31'], ['🍔 БУРГЕРНЯ «БОБЕР»', '#7a4a12'], ['🍝 ТРАТОРІЯ «БАЗИЛІК»', '#2f6b2f'], ['🥟 ВАРЕНИЧНА «МАКІТРА»', '#8c2f1b'], ['🍕 ПІЦА «МІСЯЦЬ»', '#c2571a'], ['☕ КАВ’ЯРНЯ «ЗЕРНО»', '#4a3022'], ['🥩 ГРИЛЬ «ЖАРИНКА»', '#2b2b30'], ['🍰 КОНДИТЕРСЬКА «БЕЗЕ»', '#a2386e']];
+const BOUT = [['👗 БУТИК «ШОВК»', '#7b2d5e'], ['👠 ВЗУТТЯ «ПІДБІР»', '#32302f'], ['💎 ПРИКРАСИ «ПЕРЛИНА»', '#1d4e63'], ['👜 СУМКИ «ЗАМША»', '#6a432a'], ['⌚ ГОДИННИКИ «МИТЬ»', '#23395d'], ['💄 КОСМЕТИКА «РУМ’ЯНЕЦЬ»', '#b0365a'], ['🧥 ОДЯГ «КОМІР»', '#3f4a3a'], ['👔 КОСТЮМИ «ДЕНДІ»', '#1c2430']];
+/* панорамна вітрина: бутик із манекенами або ресторан зі столиками */
+const panorama = (resto, v) => tex('pan' + resto + v, 256, 160, () => {
+  const gr = X.createLinearGradient(0, 0, 0, 160); gr.addColorStop(0, resto ? '#7a3f1e' : '#dcecf5'); gr.addColorStop(1, resto ? '#e2a35a' : '#f6e7bd'); X.fillStyle = gr; X.fillRect(0, 0, 256, 160);
+  if (resto) {
+    for (const x of [45, 128, 211]) { X.strokeStyle = '#2b1a10'; X.lineWidth = 2; X.beginPath(); X.moveTo(x, 0); X.lineTo(x, 34); X.stroke(); circ(x, 40, 11, '#ffe9a8'); X.fillStyle = '#3a2214'; X.fillRect(x - 25, 112, 50, 6); X.fillRect(x - 3, 118, 6, 34); for (const e of [-1, 1]) { circ(x + e * 28, 88, 9, '#40281c'); X.fillRect(x + e * 28 - 9, 98, 18, 34); X.fillRect(x + e * 36 - 3, 96, 5, 58); } circ(x - 8, 108, 4, '#fff'); circ(x + 9, 108, 4, '#fff'); }
+  } else {
+    const dress = [['#b0365a', '#23395d', '#2f6b4a'], ['#222', '#c9772b', '#6b3fa0'], ['#d8d3c8', '#a8242c', '#1d6a7a']][v % 3];
+    [48, 128, 208].forEach((x, k) => { circ(x, 40, 11, '#c9b9a8'); X.fillStyle = dress[k]; X.beginPath(); X.moveTo(x - 13, 54); X.lineTo(x + 13, 54); X.lineTo(x + 8, 90); X.lineTo(x + 24, 136); X.lineTo(x - 24, 136); X.lineTo(x - 8, 90); X.fill(); X.fillStyle = '#8d7a68'; X.fillRect(x - 2, 136, 4, 16); X.fillRect(x - 20, 150, 40, 6); });
+  }
+  X.fillStyle = 'rgba(255,255,255,.2)'; X.beginPath(); X.moveTo(30, 0); X.lineTo(72, 0); X.lineTo(18, 160); X.lineTo(0, 160); X.lineTo(0, 90); X.fill();
+  X.strokeStyle = '#1d232b'; X.lineWidth = 8; X.strokeRect(0, 0, 256, 160); X.lineWidth = 4; X.beginPath(); X.moveTo(86, 0); X.lineTo(86, 160); X.moveTo(170, 0); X.lineTo(170, 160); X.stroke();
+});
+const sbd = (list, k, x, y, z, w, h, lit) => { const [name, bg] = list[k % list.length]; decal(x, y, z, w, h, 0, -1, board('m_' + name, name, bg), { lit: lit === undefined ? .45 + nightV * .55 : lit }); };
+/* столик із парасолькою та гостями */
+function cafe(x, y, z, c, k) {
+  box(x, y, 0, .08, .08, z, z + 2.35, [190, 190, 195]); cone(x, y, 1.35, z + 2.05, z + 2.65, S.season === 2 ? [226, 232, 236] : c, 8);
+  cyl(x, y, .55, z + .72, z + .82, [236, 230, 218], 8);
+  for (const e of [-1, 1]) { box(x + e * .95, y, 0, .45, .45, z + .38, z + .48, [90, 60, 40]); box(x + e * 1.15, y, 0, .08, .45, z + .48, z + 1, [90, 60, 40]); }
+  if (k % 3 && Math.hypot(x - CX, y - CY) < 70) pedB3({ k: 0, col: ['#2980b9', '#c0392b', '#27ae60', '#8e44ad'][k % 4], ph: 0 }, x + (k % 2 ? .95 : -.95), y + .05, z);
+}
+function door(x, y, w) { decal(x, y, .05, w, 4.3, 0, -1, tex('mdoor', 256, 128, () => { X.fillStyle = '#223646'; X.fillRect(0, 0, 256, 128); for (let k = 0; k < 4; k++) { const gr = X.createLinearGradient(0, 0, 0, 128); gr.addColorStop(0, '#bfe4f5'); gr.addColorStop(1, '#f2e2ae'); X.fillStyle = gr; X.fillRect(8 + k * 62, 10, 54, 118); X.fillStyle = '#9aa4ac'; X.fillRect(31 + k * 62, 58, 4, 26); } }), { lit: .4 + nightV * .6 }); }
+function title(x, y, z, w, t, bg) { box(x, y + .35, 0, w + .8, .6, z - .3, z + w * .15 + .3, [32, 36, 46]); decal(x, y - .02, z, w, w * .15, 0, -1, board('t_' + t, t, bg, 1024, 154), { lit: .65 + nightV * .35 }); }
+/* ряд панорамних вітрин з вивісками над ними */
+function shopRow(x0, x1, y, step, offset, hh) {
+  const n = Math.round((x1 - x0) / step), w = (x1 - x0) / n;
+  for (let k = 0; k < n; k++) {
+    const x = x0 + w * (k + .5), resto = (k + offset) % 2 === 0, close = Math.hypot(x - CX, y - CY) < 170;
+    decal(x, y, .15, w - .5, hh, 0, -1, panorama(resto, k + offset), { lit: .25 + nightV * .75 });
+    if (close) sbd(resto ? RESTO : BOUT, k + offset, x, y - .06, hh + .35, w - .8, 1.15);
   }
 }
-const MALLS = [['СОНЯЧНИЙ', '#d35400', [240, 220, 190]], ['ЛАЗУР', '#0e6e8c', [190, 218, 232]], ['КАШТАН', '#2e6b34', [214, 226, 196]], ['АВРОРА', '#6b3fa0', [222, 208, 232]]];
-function mallB(i, j, mini) {
-  const X0 = i * B, Y0 = j * B, [name, bg, c] = MALLS[(hs(i, j, 163) * MALLS.length) | 0], near = Math.hypot(X0 + 60 - CX, Y0 + 55 - CY);
-  rect(X0 + RW, Y0 + 7.5, X0 + B - RW, Y0 + 70, S.season === 2 ? '#767c85' : '#3d3f45', .012);
-  rect(X0 + RW, Y0 + 70, X0 + B - RW, Y0 + 80, '#cdbfa8', .014);
-  /* будівля: скляний фасад, вхід, велика вивіска */
-  const bx = X0 + 60, fy = Y0 + 80;
-  house(bx, Y0 + 97, 88, 28, 5, 17, c, 'glass'); box(bx, Y0 + 97, 0, 87.8, 27.8, 0, 5, mul(c, .8));
-  for (let k = -3; k <= 3; k++) if (k) decal(bx + k * 11.6, fy + 2.94, .2, 11, 4.2, 0, -1, shopWin(), { lit: .2 + nightV * .8 });
-  box(bx, fy + .5, 0, 16, 7, 5.2, 5.8, col(bg).slice(0, 3)); for (const e of [-7, 7]) box(bx + e, fy - 2.4, 0, .5, .5, 0, 5.2, [220, 222, 226]);
-  decal(bx, fy + 2.9, .1, 12, 4.6, 0, -1, tex('mdoor', 256, 128, () => { X.fillStyle = '#223646'; X.fillRect(0, 0, 256, 128); for (let k = 0; k < 4; k++) { const gr = X.createLinearGradient(0, 0, 0, 128); gr.addColorStop(0, '#bfe4f5'); gr.addColorStop(1, '#f2e2ae'); X.fillStyle = gr; X.fillRect(8 + k * 62, 12, 54, 116); } }), { lit: .4 + nightV * .6 });
-  box(bx, fy + 2.4, 0, 25, .8, 8.2, 12, [40, 44, 52]);
-  decal(bx, fy + 1.95, 8.4, 24, 3.4, 0, -1, board('mall' + name, '🛍 ТРЦ «' + name + '»', bg, 1024, 192), { lit: .55 + nightV * .45 });
-  const ids = [0, 2, 8, 9, 10, 7];
-  ids.forEach((id, q) => { const x = bx + (q < 3 ? -36 + q * 10.4 : 16 + (q - 3) * 10.4); decal(x, fy + 2.9, 6.2, 9.4, 1.8, 0, -1, board(SHOPS[id][0], SHOPS[id][0], SHOPS[id][1]), { lit: .4 }); });
+const front = Y0 => Y0 + 78;
+
+/* 1. ЛАЗУР: хвиляста скляна споруда з круглим атріумом, куполом і рестораном на даху */
+function mallGlass(X0, Y0, near, mini) {
+  const cx = X0 + 60, f = front(Y0), blue = [178, 214, 236];
+  for (const e of [-1, 1]) for (let k = 0; k < 7; k++) {
+    const x = cx + e * (14.2 + k * 5.55), off = Math.sin(k * 1.05) * 1.7, h = e < 0 ? 15 : 19;
+    house(x, (f + off + Y0 + 111.5) / 2, 5.6, Y0 + 111.5 - f - off, 5.3, h, blue, 'glass');
+    box(x, f + off - .25, 0, 5.75, .8, 5, 5.7, [244, 246, 250]); box(x, f + off - .15, 0, 5.75, .6, 10.1, 10.45, [244, 246, 250]); box(x, f + off - .05, 0, 5.75, .45, h, h + .55, [90, 205, 225], { lit: nightV });
+  }
+  box(cx, Y0 + 96.5, 0, 103, 30, 0, 5, [70, 90, 108]);
+  shopRow(X0 + 9, X0 + 48, f - 1.9, 7.8, 0, 3.5); shopRow(X0 + 72, X0 + 111, f - 1.9, 7.8, 3, 3.5);
+  /* круглий атріум і купол */
+  const R_ = 10.5, cy = f + 2.5, N = 14, ring = (r, z) => Array.from({ length: N + 1 }, (_, k) => { const a = PI / 2 + k / N * PI; return [cx + Math.sin(a) * r, cy + Math.cos(a) * r, z]; });
+  const lo = ring(R_, 5.4), hi = ring(R_, 23);
+  for (let k = 0; k < N; k++) { const P = [lo[k], lo[k + 1], hi[k + 1], hi[k]], uv = [[k / 4, 1.5], [(k + 1) / 4, 1.5], [(k + 1) / 4, 0], [k / 4, 0]]; poly(P, [196, 232, 248], { tex: facade('glass'), uv, lit: .25 }); if (nightV > .25) poly(P.map(p => [p[0], p[1] - .06, p[2]]), [255, 255, 255], { tex: facade('glass', true), uv, add: 1, a: nightV }); }
+  for (const z of [5.3, 11.2, 17.1, 23]) { const a = ring(R_ + .25, z), b = ring(R_ + .25, z + .4); for (let k = 0; k < N; k++) poly([a[k], a[k + 1], b[k + 1], b[k]], [246, 248, 252], { lit: .25 }); }
+  let prev = ring(R_, 23.4);
+  for (let s = 1; s <= 4; s++) { const a = s / 4 * PI / 2, next = ring(R_ * Math.cos(a), 23.4 + Math.sin(a) * 6.5); for (let k = 0; k < N; k++) poly([prev[k], prev[k + 1], next[k + 1], next[k]], mul([110, 200, 222], .75 + .25 * Math.sin(k * .45)), { lit: .2 + nightV * .5 }); prev = next; }
+  box(cx, cy - 2, 0, .3, .3, 29, 35, [220, 224, 230]); if (nightV > .25) lamp3(cx, cy - 2, 35, 2.2, [120, 220, 255], nightV);
+  box(cx, f - 9.2, 0, 13, 4.6, 4.7, 5.15, [40, 120, 150]); for (const e of [-6, 6]) cyl(cx + e, f - 11, .22, 0, 4.7, [232, 236, 240]);
+  door(cx, f - 8.15, 11.5);
+  title(cx, f - 11.7, 5.55, 18, '◆ ' + MALLS[0].name, MALLS[0].bg);
   if (mini) return;
-  /* розмітка місць */
-  if (near < 190) for (let r = 0; r < MROWS.length; r++) {
-    const [v0, v1] = MROWS[r];
-    for (let k = 0; k <= MN; k++) if (k !== 12) rect(X0 + MU + k * MW - .06, Y0 + v0, X0 + MU + k * MW + .06, Y0 + v1, '#e8e8e8', .03);
-    const base = MROWS[r][2] > 0 ? v1 : v0; rect(X0 + MU, Y0 + base - .06, X0 + MU + 11 * MW, Y0 + base + .06, '#e8e8e8', .031); rect(X0 + MU + 13 * MW, Y0 + base - .06, X0 + MU + MN * MW, Y0 + base + .06, '#e8e8e8', .031);
+  /* ресторанна тераса на даху лівого крила */
+  decal(X0 + 28, f - 1.2, 15.7, 26, 2.1, 0, -1, board('roofL', '🍽 РЕСТОРАН НА ДАХУ «ПАНОРАМА»', '#7a2d4a', 1024, 84), { lit: .8 });
+  if (near < 150) for (let k = 0; k < 7; k++) { cafe(X0 + 13 + k * 5.6, f + 3 + (k % 2) * 2, 15, [[214, 60, 60], [244, 190, 60]][k % 2], k); box(X0 + 11 + k * 5.6, f + .2, 0, .1, .1, 15.5, 16.7, [220, 222, 226]); if (nightV > .3) lamp3(X0 + 11 + k * 5.6, f + .2, 16.9, .7, [255, 210, 120], nightV); }
+  /* великий екран на правому крилі */
+  const ad = (S.time / 5 | 0) % 3; box(X0 + 91, f - .4, 0, 25, .5, 11, 18.4, [20, 22, 28]);
+  decal(X0 + 91, f - .72, 11.35, 24.2, 6.7, 0, -1, board('scr' + ad, ['ЗНИЖКИ ДО −50% 🛍', 'КІНО • ЇЖА • МОДА ✨', 'СМАЧНОГО НА ФУДКОРТІ 🍜'][ad], ['#c2185b', '#1565c0', '#e65100'][ad], 768, 216), { lit: 1 });
+  if (near < 120) for (let k = 0; k < 4; k++) { cafe(X0 + 74 + k * 7, f - 4.6, 0, [60, 150, 190], k + 1); cafe(X0 + 18 + k * 7, f - 4.6, 0, [60, 150, 190], k + 2); }
+}
+
+/* 2. СОНЯЧНИЙ: старовинний пасаж з арками, колонами, годинником і банями */
+function mallClassic(X0, Y0, near, mini) {
+  const cx = X0 + 60, f = front(Y0), cream = [244, 222, 176], stone = [250, 242, 222], roof = S.season === 2 ? [222, 230, 236] : [62, 118, 104];
+  box(cx, Y0 + 96.8, 0, 103, 29.4, 0, 5.4, [196, 164, 124]);
+  house(cx, Y0 + 98, 103, 27, 5.4, 15, cream, 'brick');
+  /* мансардний дах */
+  const x0 = cx - 51.8, x1 = cx + 51.8, ya = Y0 + 84.2, yb = Y0 + 112;
+  poly([[x0, ya, 15], [x1, ya, 15], [x1 - 3, ya + 4, 19.5], [x0 + 3, ya + 4, 19.5]], roof); poly([[x0 + 3, ya + 4, 19.5], [x1 - 3, ya + 4, 19.5], [x1 - 3, yb - 4, 19.5], [x0 + 3, yb - 4, 19.5]], mul(roof, .85));
+  for (const [a, d] of [[x0, 3], [x1, -3]]) poly([[a, ya, 15], [a + d, ya + 4, 19.5], [a + d, yb - 4, 19.5], [a, yb, 15]], mul(roof, .75));
+  for (let x = x0 + 8; x < x1 - 6; x += 9) if (Math.abs(x - cx) > 14) { box(x, ya + 1.8, 0, 2.2, 1.6, 15.4, 17.6, stone); cone(x, ya + 1.8, 1.7, 17.6, 19.1, roof, 4, PI / 4); }
+  /* аркада з вітринами */
+  shopRow(X0 + 9, X0 + 47, f + 3.95, 6.4, 1, 3.4); shopRow(X0 + 73, X0 + 111, f + 3.95, 6.4, 4, 3.4);
+  const arch = tex('arch', 256, 220, () => { X.fillStyle = '#f2e4c2'; X.fillRect(0, 0, 256, 220); X.globalCompositeOperation = 'destination-out'; X.beginPath(); X.moveTo(26, 220); X.lineTo(26, 128); X.arc(128, 128, 102, PI, 0); X.lineTo(230, 220); X.fill(); X.globalCompositeOperation = 'source-over'; X.strokeStyle = '#b58a52'; X.lineWidth = 9; X.beginPath(); X.moveTo(26, 220); X.lineTo(26, 128); X.arc(128, 128, 102, PI, 0); X.lineTo(230, 220); X.stroke(); X.fillStyle = '#b58a52'; X.fillRect(116, 8, 24, 30); X.fillRect(0, 0, 256, 8); });
+  for (let k = 0; k < 18; k++) { const x = X0 + 9 + k * 6 + (k > 8 ? 0 : 0); if (x > X0 + 45 && x < X0 + 69) continue; decal(x + 3, f - .05, 0, 6, 5.5, 0, -1, arch, { lit: nightV * .5 }); if (near < 140) { cyl(x, f - .35, .34, 0, 3.1, stone, 8); box(x, f - .35, 0, 1, 1, 3.1, 3.4, [214, 190, 148]); } if (nightV > .3 && near < 120) lamp3(x, f - .7, 3.8, 1, [255, 200, 110], nightV * .8); }
+  /* тераса з ресторанами над аркадою */
+  for (const [a, b] of [[8.8, 46], [74, 111.2]]) { box(X0 + (a + b) / 2, f + 1.9, 0, b - a, 4.6, 5.45, 5.9, stone); box(X0 + (a + b) / 2, f - .3, 0, b - a, .22, 6.75, 6.95, [196, 164, 112]); if (near < 150) for (let x = a + .4; x < b; x += 1.1) box(X0 + x, f - .3, 0, .22, .22, 5.9, 6.75, stone); }
+  if (near < 150) for (let k = 0; k < 5; k++) { cafe(X0 + 13 + k * 7.6, f + 1.8, 5.9, [186, 52, 46], k); cafe(X0 + 78 + k * 7.6, f + 1.8, 5.9, [46, 108, 78], k + 2); }
+  sbd(RESTO, 2, X0 + 27, Y0 + 84.3, 12.3, 15, 1.9); sbd(RESTO, 3, X0 + 93, Y0 + 84.3, 12.3, 15, 1.9);
+  /* центральний портал із фронтоном і годинником */
+  house(cx, f + 5.5, 25, 11, 6.4, 20, [248, 230, 190], 'brick'); box(cx, f + 5.5, 0, 25, 11, 0, 6.4, [214, 184, 140]);
+  for (const e of [-11.2, -7.4, 7.4, 11.2]) { cyl(cx + e, f - 2.2, .62, 0, 12.6, stone, 10); box(cx + e, f - 2.2, 0, 1.7, 1.7, 12.6, 13.2, [214, 190, 148]); box(cx + e, f - 2.2, 0, 1.7, 1.7, 0, .6, [214, 190, 148]); }
+  box(cx, f - 1.3, 0, 26, 3.6, 13.2, 14.4, stone);
+  poly([[cx - 13.5, f - 3.12, 14.4], [cx + 13.5, f - 3.12, 14.4], [cx, f - 3.12, 21.4]], [250, 238, 210]); poly([[cx - 11.5, f - 3.18, 14.9], [cx + 11.5, f - 3.18, 14.9], [cx, f - 3.18, 20.6]], [226, 196, 148]);
+  for (const e of [-1, 1]) poly([[cx + e * 13.9, f - 3.2, 14.4], [cx, f - 3.2, 21.9], [cx, f + .6, 21.9], [cx + e * 13.9, f + .6, 14.4]], roof);
+  decal(cx, f - 3.26, 15.4, 4, 4, 0, -1, tex('clock' + ((S.time / 20 | 0) % 12), 128, 128, () => { circ(64, 64, 62, '#7a5a2a'); circ(64, 64, 55, '#fdf8ea'); X.strokeStyle = '#222'; for (let k = 0; k < 12; k++) { const a = k * TAU / 12; X.lineWidth = 3; X.beginPath(); X.moveTo(64 + Math.sin(a) * 44, 64 - Math.cos(a) * 44); X.lineTo(64 + Math.sin(a) * 52, 64 - Math.cos(a) * 52); X.stroke(); } const h = ((S.time / 20 | 0) % 12) * TAU / 12; X.lineWidth = 6; X.beginPath(); X.moveTo(64, 64); X.lineTo(64 + Math.sin(h) * 30, 64 - Math.cos(h) * 30); X.stroke(); X.lineWidth = 4; X.beginPath(); X.moveTo(64, 64); X.lineTo(64, 20); X.stroke(); circ(64, 64, 6, '#7a2d2d'); }), { lit: .5 });
+  door(cx, f - .06, 11);
+  title(cx, f - 3.7, 7.6, 22, '☀ ' + MALLS[1].name + ' ☀', MALLS[1].bg);
+  /* кутові вежі з банями */
+  for (const e of [-1, 1]) {
+    const x = cx + e * 46.5, y = Y0 + 84.5; cyl(x, y, 5, 0, 22, [240, 214, 166], 14); for (const z of [5.4, 15, 22]) cyl(x, y, 5.35, z, z + .45, stone, 14);
+    for (const z of [7.5, 11, 17]) for (const a of [-.7, 0, .7]) { const nx = Math.sin(PI + a), ny = Math.cos(PI + a); decal(x + nx * 5.06, y + ny * 5.06, z, 1.4, 2.4, nx, ny, tex('twin', 64, 112, () => { X.fillStyle = '#8a6a40'; X.beginPath(); X.moveTo(0, 112); X.lineTo(0, 32); X.arc(32, 32, 32, PI, 0); X.lineTo(64, 112); X.fill(); X.fillStyle = '#4d6f8f'; X.beginPath(); X.moveTo(7, 106); X.lineTo(7, 32); X.arc(32, 32, 25, PI, 0); X.lineTo(57, 106); X.fill(); }), { lit: nightV * .9 }); }
+    cone(x, y, 5.6, 22.4, 25.5, roof, 14); cyl(x, y, 3.4, 23.6, 27.2, stone, 12); cone(x, y, 4, 27.2, 31.5, roof, 12); box(x, y, 0, .2, .2, 31, 35.5, [230, 190, 70]); if (nightV > .25) lamp3(x, y, 35.6, 1.4, [255, 220, 120], nightV);
   }
-  /* пішохідний перехід до входу, в’їзна арка, таблички секторів */
-  for (let u = 52; u < 68; u += 1.5) rect(X0 + u, Y0 + 66.2, X0 + u + .8, Y0 + 69.4, '#f2f2f2', .032);
-  if (near < 150) {
-    for (const u of [52, 68]) { box(X0 + u, Y0 + 8.4, 0, .3, .3, 0, 3, [70, 74, 82]); decal(X0 + u, Y0 + 8.18, 2.5, 1.2, 1.2, 0, -1, tex('inP', 96, 96, () => { X.fillStyle = '#1b5fd0'; X.fillRect(0, 0, 96, 96); txt('P', 48, 40, 60, '#fff'); txt('⬆', 48, 80, 26, '#fff'); }), { lit: .5 }); lamp(X0 + u, Y0 + 68, 1, 0); }
-    for (const [v, a] of [[27.5, 'А'], [46, 'Б']]) for (const [u, n] of [[38, 1], [82, 2]]) { box(X0 + u, Y0 + v, 0, .1, .1, 0, 2.5, [90, 94, 102]); for (const e of [-1, 1]) decal(X0 + u, Y0 + v + e * .08, 2.5, .95, .95, 0, e, tex('sec' + a + n, 64, 64, () => { X.fillStyle = '#14406e'; X.fillRect(0, 0, 64, 64); txt(a + n, 32, 34, 32, '#fff'); }), { lit: .4 }); }
+  if (!mini && near < 140) { for (const e of [-1, 1]) { fountain(cx + e * 19, f - 4.8); for (let k = 0; k < 3; k++) cafe(cx + e * (29 + k * 6), f - 4.2, 0, e < 0 ? [186, 52, 46] : [226, 158, 40], k); } }
+}
+
+/* 3. КВАНТ: темні куби з неоном, кінотеатр, фудкорт і обертовий знак */
+function mallNeon(X0, Y0, near, mini) {
+  const cx = X0 + 60, f = front(Y0), pulse = .75 + .25 * Math.sin(S.time * 3);
+  const neon = (x, y, w, l, z, c) => { box(x, y, 0, w, l, z, z + .22, mul(c, pulse), { lit: 1 }); };
+  const cube = (u, v, w, d, z0, z1, rgb, c) => { const x = X0 + u, y = Y0 + v; box(x, y, 0, w, d, z0, z1, rgb); neon(x, y - d / 2 - .04, w + .1, .14, z1 - .25, c); neon(x, y - d / 2 - .04, w + .1, .14, z0, c); for (const e of [-1, 1]) box(x + e * (w / 2 - .12), y - d / 2 - .05, 0, .24, .14, z0, z1, mul(c, pulse), { lit: 1 }); };
+  box(cx, Y0 + 97, 0, 103, 29, 0, 5.2, [30, 30, 40]);
+  shopRow(X0 + 9, X0 + 49, Y0 + 82.45, 6.7, 2, 3.5); shopRow(X0 + 71, X0 + 111, Y0 + 82.45, 6.7, 5, 3.5);
+  cube(24, 94, 31, 31, 5.4, 15, [44, 40, 74], [40, 235, 255]);
+  cube(96, 95, 31, 29, 5.4, 22, [52, 30, 68], [255, 60, 200]);
+  cube(60, 97, 42, 27, 5.4, 27, [26, 28, 44], [120, 120, 255]);
+  cube(37, 92, 18, 21, 15.2, 23, [70, 36, 90], [255, 190, 40]);
+  cube(81, 88, 15, 17, 9, 16.5, [28, 60, 80], [60, 255, 160]);
+  /* вікна, лаунж-бари та неонові смуги на кубах */
+  for (let k = 0; k < 2; k++) decal(X0 + 32.6 + k * 8.8, Y0 + 81.42, 16, 8.4, 5.4, 0, -1, panorama(true, k + 1), { lit: .85 });
+  decal(X0 + 81, Y0 + 79.42, 9.8, 14, 5.4, 0, -1, panorama(false, 2), { lit: .85 });
+  const strip = (u, v, z, w, c) => box(X0 + u, Y0 + v, 0, w, .12, z, z + .16, mul(c, pulse), { lit: 1 });
+  strip(37, 81.4, 15.6, 17.4, [255, 190, 40]); strip(37, 81.4, 21.7, 17.4, [255, 190, 40]); strip(81, 79.4, 9.4, 14.4, [60, 255, 160]); strip(81, 79.4, 15.5, 14.4, [60, 255, 160]);
+  for (let k = 0; k < 4; k++) { strip(60, 83.4, 17.9 + k * 2.1, 40 - k * 7, k % 2 ? [255, 60, 200] : [40, 235, 255]); }
+  for (let k = 0; k < 9; k++) if (k !== 4) box(X0 + 42 + k * 4.5, Y0 + 83.42, 0, .14, .12, 5.6, 12, mul([120, 120, 255], pulse), { lit: 1 });
+  /* фудкорт зі скляною стіною */
+  for (let k = 0; k < 4; k++) decal(X0 + 13.3 + k * 7.2, Y0 + 78.42, 6.4, 7, 5.2, 0, -1, panorama(true, k), { lit: .85 });
+  decal(X0 + 24, Y0 + 78.36, 12.1, 27, 2.2, 0, -1, board('food', '🍜 ФУДКОРТ «ОРБІТА»: 12 РЕСТОРАНІВ', '#8a1e63', 1024, 84), { lit: 1 });
+  /* кінотеатр */
+  const film = (S.time / 6 | 0) % 3; decal(X0 + 96, Y0 + 80.42, 15.6, 26, 3.4, 0, -1, board('cine', '🎬 КІНОТЕАТР «ГАЛАКТИКА»', '#4a0f6e', 1024, 134), { lit: 1 });
+  [0, 1, 2].forEach(k => decal(X0 + 87 + k * 9, Y0 + 80.4, 7, 6.6, 8, 0, -1, tex('film' + (k + film) % 3, 128, 160, () => { const n = (k + film) % 3, gr = X.createLinearGradient(0, 0, 128, 160); gr.addColorStop(0, ['#0d3b66', '#5a0f2e', '#0f4d34'][n]); gr.addColorStop(1, ['#f4a259', '#ffd166', '#9ef01a'][n]); X.fillStyle = gr; X.fillRect(0, 0, 128, 160); txt(['🚀', '🐉', '🌴'][n], 64, 68, 60, '#fff'); fitTxt(['ЗОРЯНИЙ ШЛЯХ', 'ОСТАННІЙ ДРАКОН', 'ДИКИЙ ОСТРІВ'][n], 64, 136, 18, '#fff', 118); X.strokeStyle = '#fff'; X.lineWidth = 4; X.strokeRect(3, 3, 122, 154); }), { lit: .9 }));
+  for (let k = 0; k < 4; k++) sbd(BOUT, k + 2, X0 + 45 + k * 10, Y0 + 83.4, 13 + (k % 2) * 3.4, 9, 1.7, 1);
+  /* вхід-портал */
+  for (const e of [-7.6, 7.6]) { box(cx + e, Y0 + 79.5, 0, 1.4, 7, 0, 9.4, [20, 20, 32]); box(cx + e, Y0 + 75.95, 0, .3, .14, 0, 9.4, mul([40, 235, 255], pulse), { lit: 1 }); }
+  box(cx, Y0 + 79.5, 0, 16.6, 7, 8.2, 9.4, [20, 20, 32]); neon(cx, Y0 + 75.95, 16.6, .14, 8.15, [255, 60, 200]);
+  door(cx, Y0 + 82.42, 12.4);
+  title(cx, Y0 + 75.4, 9.6, 21, '⬢ ' + MALLS[2].name + ' ⬢', MALLS[2].bg);
+  /* обертовий знак на даху */
+  const a = S.time * .7; box(cx, Y0 + 95, 0, .6, .6, 27, 31, [190, 195, 210]); box(cx, Y0 + 95, a, 6, 6, 31, 36.5, [90, 60, 190], { lit: .75 }); box(cx, Y0 + 95, a, 6.3, 6.3, 33.5, 33.9, [40, 235, 255], { lit: 1 });
+  if (nightV > .25) { lamp3(cx, Y0 + 95, 34, 9, [140, 100, 255], .7 * nightV); for (const [u, v, c] of [[24, 78, [40, 235, 255]], [96, 80, [255, 60, 200]], [60, 76, [120, 120, 255]]]) lamp3(X0 + u, Y0 + v, 6, 7, c, .45 * nightV); }
+  if (!mini && near < 130) for (const e of [-1, 1]) for (let k = 0; k < 5; k++) { cafe(cx + e * (14 + k * 7.2), Y0 + 73.5, 0, [[120, 70, 220], [20, 170, 200]][k % 2], k + 1); box(cx + e * (10 + k * 8), Y0 + 70.2, 0, .35, .35, 0, .8, mul([40, 235, 255], pulse), { lit: 1 }); }
+}
+
+/* 4. КАШТАН: дерев’яні тераси-сходинки з садами та скляна оранжерея */
+function mallEco(X0, Y0, near, mini) {
+  const cx = X0 + 60, f = front(Y0), wood = [178, 124, 74], green = S.season === 2 ? [232, 238, 242] : S.season === 1 ? [168, 140, 52] : [92, 156, 68];
+  const tiers = [[0, 5.2, 77.5, [8.8, 47], [73, 111.2]], [5.2, 9.8, 83, [11, 46], [74, 109]], [9.8, 14.4, 89, [15, 45], [75, 105]], [14.4, 18.6, 96, [21, 44], [76, 99]]];
+  tiers.forEach(([z0, z1, v, ...wings], t) => {
+    for (const [a, b] of wings) {
+      const u = (a + b) / 2, w = b - a, y = (Y0 + v + Y0 + 112) / 2, d = 112 - v;
+      box(X0 + u, y, 0, w, d, z0, z1, mul(wood, 1 - t * .06)); box(X0 + u, y, 0, w + .6, d + .5, z1, z1 + .35, [230, 214, 182]);
+      poly([[X0 + a + .3, Y0 + v + .3, z1 + .37], [X0 + b - .3, Y0 + v + .3, z1 + .37], [X0 + b - .3, Y0 + v + 6, z1 + .37], [X0 + a + .3, Y0 + v + 6, z1 + .37]], green);
+      if (t) for (let x = a + 3.3; x < b - 2; x += 5.6) decal(X0 + x, Y0 + v - .05, z0 + .8, 4.6, z1 - z0 - 1.3, 0, -1, panorama(t === 2 || (x | 0) % 2 === 0, x | 0), { lit: .2 + nightV * .75 });
+      for (let x = a + .5; x < b; x += 1.4) if (near < 130) box(X0 + x, Y0 + v - .22, 0, .22, .18, z0 + (t ? .1 : 4.5), t ? z0 + .75 : z1, [138, 92, 52]);
+      if (!mini && near < 160) for (let x = a + 2; x < b - 1; x += 5.4) { if ((x | 0) % 3 === 0) fir(X0 + x, Y0 + v + 3.5, .62); else bush(X0 + x, Y0 + v + 1.6, 1.15); if (t === 1) cafe(X0 + x + 2.6, Y0 + v + 2.4, z1 + .35, [214, 120, 40], x | 0); }
+    }
+  });
+  /* без цього кущі стояли б на землі: сади на терасах */
+  if (!mini && near < 170) tiers.forEach(([, z1, v, ...wings], t) => { for (const [a, b] of wings) for (let x = a + 2.4; x < b - 2; x += 4.2) cone(X0 + x, Y0 + v + 4.6, 1.1 + hs(x | 0, t) * .8, z1 + .3, z1 + 2 + hs(t, x | 0) * 2, leafC((x + t) | 0), 6); });
+  shopRow(X0 + 9, X0 + 46.6, Y0 + 77.4, 7.5, 0, 3.3); shopRow(X0 + 73.4, X0 + 111, Y0 + 77.4, 7.5, 3, 3.3);
+  /* скляна оранжерея з арковим дахом */
+  const gy0 = Y0 + 78, gy1 = Y0 + 111.5, half = 13, wall = 11, N = 10, arcP = (k, y) => { const a = -PI / 2 + k / N * PI; return [cx + Math.sin(a) * half, y, wall + Math.cos(a) * 9.5]; };
+  box(cx, (gy0 + gy1) / 2 + 3, 0, 25.6, gy1 - gy0 - 6, 0, wall, [196, 228, 214]);
+  for (let k = 0; k < N; k++) poly([arcP(k, gy0), arcP(k + 1, gy0), arcP(k + 1, gy1), arcP(k, gy1)], mul([170, 224, 214], .8 + .2 * Math.cos((k - 3) / 3)), { lit: .3 + nightV * .4 });
+  const end = [[cx - half, gy0, 0]]; for (let k = 0; k <= N; k++) end.push(arcP(k, gy0)); end.push([cx + half, gy0, 0]); poly(end, [150, 210, 206], { lit: .35 + nightV * .5 });
+  for (let k = 0; k <= N; k++) { const p = arcP(k, gy0 - .06), q = arcP(Math.min(N, k + 1), gy0 - .06); if (k < N) poly([p, q, [q[0], q[1], q[2] + .3], [p[0], p[1], p[2] + .3]], [240, 244, 236], { lit: .4 }); box(p[0], gy0 - .08, 0, .18, .1, 0, p[2], [240, 244, 236], { lit: .4 }); }
+  for (const z of [5, 8.4, 11]) box(cx, gy0 - .09, 0, half * 2, .1, z, z + .18, [240, 244, 236], { lit: .4 });
+  door(cx, gy0 - .18, 10);
+  box(cx, gy0 - 4, 0, 14, 7.6, 4.6, 5, [138, 92, 52]); for (const e of [-6.6, 6.6]) for (const d of [-7.4, -.8]) cyl(cx + e, gy0 + d, .28, 0, 4.6, [138, 92, 52]);
+  title(cx, gy0 - 8.1, 5.35, 19, '🌳 ' + MALLS[3].name + ' 🌳', MALLS[3].bg);
+  sbd(RESTO, 5, cx - 7, gy0 - .22, 11.6, 11, 1.5); sbd(RESTO, 6, cx + 7, gy0 - .22, 11.6, 11, 1.5);
+  for (let k = 0; k < 6; k++) box(X0 + 79 + k * 4.2, Y0 + 104, .0, 3.2, 4.5, 18.95, 19.35, [34, 58, 96]);
+  if (!mini && near < 130) { for (const e of [-1, 1]) for (let k = 0; k < 5; k++) { const x = cx + e * (17 + k * 7.6); cafe(x, Y0 + 73.2, 0, [[96, 150, 60], [230, 186, 80]][k % 2], k); if (k % 2) plant(x + e * 3.6, Y0 + 71.4, .75, k + 1); } }
+}
+
+/* ---------- ділянка ТРЦ цілком ---------- */
+function mallB(i, j, mini) {
+  const X0 = i * B, Y0 = j * B, type = mallType(i, j), M = MALLS[type], near = Math.hypot(X0 + 60 - CX, Y0 + 55 - CY);
+  rect(X0 + RW, Y0 + 7.5, X0 + B - RW, Y0 + 69.5, S.season === 2 ? '#767c85' : M.ground, .012);
+  rect(X0 + RW, Y0 + 69.5, X0 + B - RW, Y0 + 112, S.season === 2 ? '#d9e0e5' : ['#c9cdd2', '#d8c4a0', '#4a4858', '#bca27c'][type], .014);
+  rect(X0 + 8.5, Y0 + 69.3, X0 + 111.5, Y0 + 69.75, '#e6e2d6', .02);
+  [mallGlass, mallClassic, mallNeon, mallEco][type](X0, Y0, near, mini);
+  if (mini) return;
+  const L_ = lotOf(i, j);
+  if (near < 190) {
+    /* розмітка кожного місця: бічні лінії вздовж напряму авто */
+    for (const s of L_.spots) {
+      if (Math.hypot(s.x - CX, s.y - CY) > 110) continue;
+      const sn = Math.sin(s.h), cs = Math.cos(s.h), P = (a, b) => [s.x + sn * a + cs * b, s.y + cs * a - sn * b, .031];
+      for (const e of [-1, 1]) flat([P(-s.l / 2, e * s.w / 2 - .06), P(s.l / 2, e * s.w / 2 - .06), P(s.l / 2, e * s.w / 2 + .06), P(-s.l / 2, e * s.w / 2 + .06)], M.line);
+    }
+    for (const [a, b, c, d] of L_.lines) rect(X0 + a, Y0 + b, X0 + c, Y0 + d, M.line, .032);
   }
-  /* стрілки проїздів, ліхтарі, клумби, прапори */
-  for (const v of [18.2, 36.7, 55.2]) for (let u = 24; u < 90; u += 22) { rect(X0 + u, Y0 + v - .15, X0 + u + 3, Y0 + v + .15, '#f4d03f', .03); flat([[X0 + u + 3, Y0 + v - .6, .03], [X0 + u + 4.4, Y0 + v, .03], [X0 + u + 3, Y0 + v + .6, .03]], '#f4d03f'); }
-  if (near < 170) {
-    for (const v of [27.5, 46]) for (const u of [MU - 1.2, MU + MN * MW + 1.2]) { box(X0 + u, Y0 + v, 0, 1.6, 8, 0, .35, [190, 188, 180]); lamp(X0 + u, Y0 + v, 0, u < 50 ? 1 : -1); bush(X0 + u, Y0 + v - 2.6, 1); bush(X0 + u, Y0 + v + 2.6, 1); }
-    for (let k = 0; k < 9; k++) { fir(X0 + B - RW - 4, Y0 + 11 + k * 7.4, .8); }
-    for (let k = 0; k < 6; k++) { const u = bx - 40 + k * 4.6 + (k > 2 ? 57 : 0); box(X0 * 0 + u, fy - 4.5, 0, .12, .12, 0, 6, [200, 200, 205]); box(u + .8, fy - 4.5, 0, 1.5, .05, 4.6, 5.8, col(bg).slice(0, 3)); }
-    fountain(bx - 20, Y0 + 73.5); fountain(bx + 20, Y0 + 73.5);
+  /* стрілки, пішохідний перехід, ліхтарі, в’їзд */
+  const aisles = { tight: [11, 28, 45, 63.5], cols: [11, 28, 45, 63.5], angle: [11, 29.2, 47.4, 65.5], parallel: [11, 21.7, 32.3, 42.9, 53.5, 65] }[M.park];
+  aisles.forEach((v, r) => { for (const u of [30, 90]) { const d = r % 2 ? -1 : 1; rect(X0 + u - 1.6, Y0 + v - .13, X0 + u + 1.6, Y0 + v + .13, '#f4d03f', .03); flat([[X0 + u + d * 1.5, Y0 + v - .55, .03], [X0 + u + d * 2.9, Y0 + v, .03], [X0 + u + d * 1.5, Y0 + v + .55, .03]], '#f4d03f'); } });
+  for (let u = 53; u < 67; u += 1.5) rect(X0 + u, Y0 + 66.4, X0 + u + .8, Y0 + 69.2, '#f2f2f2', .033);
+  if (near < 160) {
+    for (const v of [11, 38, 66]) for (const [u, d] of [[9.4, 1], [110.6, -1]]) lamp(X0 + u, Y0 + v, type === 1 ? 1 : 0, d);
+    for (let v = 18; v < 64; v += 9) { plant(X0 + 8.4, Y0 + v, .7, type === 3 ? 0 : 1 + (v | 0)); plant(X0 + 111.6, Y0 + v, .7, type === 3 ? 0 : 1 + (v | 0)); }
+    for (const u of [52.4, 67.6]) { box(X0 + u, Y0 + 8.4, 0, .3, .3, 0, 3, [70, 74, 82]); decal(X0 + u, Y0 + 8.18, 2.5, 1.2, 1.2, 0, -1, tex('inP', 96, 96, () => { X.fillStyle = '#1b5fd0'; X.fillRect(0, 0, 96, 96); txt('P', 48, 40, 60, '#fff'); txt('⬆', 48, 80, 26, '#fff'); }), { lit: .5 }); }
   }
-  /* в'їзд і вивіска біля дороги */
-  const px = X0 + RW + 3, py = Y0 + 7.8; box(px, py, 0, .35, .35, 0, 4.4, [70, 74, 82]); box(px, py, 0, 4.4, .35, 4.4, 6.6, [40, 44, 52]);
-  for (const e of [-1, 1]) decal(px, py + e * .2, 4.5, 4.2, 2, 0, e, board('mp' + name, '🅿 ТРЦ «' + name + '»', bg, 512, 256), { lit: .6 });
+  const px = X0 + RW + 2.4, py = Y0 + 7.9; box(px, py, 0, .35, .35, 0, 4.2, [70, 74, 82]); box(px, py, 0, 4.6, .35, 4.2, 6.5, [40, 44, 52]);
+  for (const e of [-1, 1]) decal(px, py + e * .2, 4.3, 4.4, 2.1, 0, e, board('mp' + type, '🅿 ' + M.name, M.bg, 512, 256), { lit: .6 });
   signB('parking', X0 + RW + 1, Y0 + 16);
-  for (let k = 0; k < 7; k++) { const t = (S.time * .045 + k / 7) % 1, e = k % 2 ? 1 : -1, x = bx + e * (6 + t * 30), y = fy - 3.5 - (k % 3); if (near < 90) pedB3({ k: k % 5 === 4 ? 4 : k % 4 === 3 ? 1 : 0, col: ['#c0392b', '#2980b9', '#27ae60', '#f39c12', '#8e44ad'][k % 5], ph: S.time * 5 + k }, x, y); }
+  for (let k = 0; k < 8; k++) { const t = (S.time * .035 + k / 8) % 1, e = k % 2 ? 1 : -1, x = X0 + 60 + e * (5 + t * 44), y = Y0 + 70.4 + (k % 3) * .45; if (near < 90) pedB3({ k: k % 5 === 4 ? 4 : k % 4 === 3 ? 1 : 0, col: ['#c0392b', '#2980b9', '#27ae60', '#f39c12', '#8e44ad'][k % 5], ph: S.time * 5 + k }, x, y); }
+}
+
+/* ---------- заїзд і оцінка паркування біля ТРЦ ---------- */
+function goMall(i, j) {
+  tp(i * B + 61.6, j * B + 9.5, 0);
+  const L_ = lotOf(i, j), M = MALLS[L_.type];
+  toast('🛍 ' + M.name + ': ' + M.tip + '. Вільних місць: ' + L_.spots.filter(s => s.free).length);
+}
+function inSpot(s, P) {
+  const sn = Math.sin(s.h), cs = Math.cos(s.h);
+  return P.every(p => { const dx = p[0] - s.x, dy = p[1] - s.y; return Math.abs(dx * sn + dy * cs) <= s.l / 2 + .3 && Math.abs(dx * cs - dy * sn) <= s.w / 2 + .18; });
+}
+function mallStep(dt, sp) {
+  const c = { i: Math.floor(S.x / B), j: Math.floor(S.y / B) };
+  if (!isMall(c.i, c.j)) return;
+  if (sp > 22 && S.y - c.j * B > 8 && S.y - c.j * B < 70 && can('lot', 8)) fine(3, 'На парковці їдь повільно (не швидше 20 км/год)');
+  if (!(S.hb && sp < .5)) { S.parked = null; return; }
+  const P = corners(PL()), L_ = lotOf(c.i, c.j);
+  for (let n = 0; n < L_.spots.length; n++) {
+    const s = L_.spots[n]; if (!s.free || !inSpot(s, P)) continue;
+    const key = 'm' + c.i + ',' + c.j + ',' + n; if (S.parked === key || done[key]) return;
+    S.parked = key; done[key] = 1; S.score += 10; $('score').textContent = 'Бали: ' + S.score; toast('✅ Гарно припарковано! +10', 'ok'); tone(660, .15, 'sine', .1); tone(880, .3, 'sine', .1, .16); return;
+  }
 }
 
 /* ---------- тверді перешкоди ---------- */
@@ -981,7 +1276,7 @@ function solidAt(x, y) {
   if (tunAt(ri, j) && ry > TUN0 - .6 && ry < TUN1 + .6 && ax > RW - .15 && ax < RW + 19) return 'tunnel';
   if (isWater(ri - 1, j) && isWater(ri, j) && !tunAt(ri, j) && ry > RW + 2 && ry < B - RW - 2 && ax > RW + .25 && ax < RW + 6) return 'rail';
   if (hasSTO(ri, j) && x - ri * B > -RW - 13 && x - ri * B < -RW - 8.9 && ry > 65.5 && ry < 80.5) return 'wall';
-  if (isMall(i, j)) return u > 16 && u < 104 && v > 82.8 && v < 111.2 ? 'wall' : null;
+  if (isMall(i, j)) return u > 8.5 && u < 111.5 && v > 69.5 && v < 112 ? 'wall' : null;
   const e = isWater(i, j) ? RW + 4.4 : RW + 12;
   return u > e && u < B - e && v > e && v < B - e ? (isWater(i, j) ? 'water' : 'wall') : null;
 }
@@ -1037,26 +1332,6 @@ function surDraw(mini) {
   }
 }
 
-/* ---------- парковка біля ТЦ ---------- */
-function goMall(i, j) {
-  tp(i * B + 61.6, j * B + 9.5, 0);
-  toast('🛍 Постав авто на будь-яке вільне місце й підніми ручник');
-}
-function mallStep(dt, sp) {
-  const c = { i: Math.floor(S.x / B), j: Math.floor(S.y / B) };
-  if (!isMall(c.i, c.j)) return;
-  if (sp > 22 && S.y - c.j * B < 70 && can('lot', 8)) fine(3, 'На парковці їдь повільно (не швидше 20 км/год)');
-  if (!(S.hb && sp < .5)) { S.parked = null; return; }
-  const P = corners(PL());
-  for (let r = 0; r < MROWS.length; r++) for (let k = 0; k < MN; k++) {
-    const [x0, y0, x1, y1] = spotRect(c.i, c.j, r, k);
-    if (!spotFree(c.i, c.j, r, k) || !P.every(p => p[0] > x0 - .2 && p[0] < x1 + .2 && p[1] > y0 - .3 && p[1] < y1 + .3)) continue;
-    const key = 'm' + c.i + ',' + c.j + ',' + r + ',' + k; if (S.parked === key || done[key]) return;
-    S.parked = key; done[key] = 1; 
-    S.score += 10; $('score').textContent = 'Бали: ' + S.score; toast('✅ Гарно припарковано! +10', 'ok'); tone(660, .15, 'sine', .1); tone(880, .3, 'sine', .1, .16); return;
-  }
-}
-
 /* ---------- сцена ---------- */
 function world(mini, ci, cj) {
   const sn = S.season, R = mini ? 2 : 3;
@@ -1105,6 +1380,7 @@ function street(i, j) {
   if (rule(i, j, 'v') === 'round') { const ring = (r, z, c) => flat(Array.from({ length: 24 }, (_, k) => [cx + Math.sin(k * TAU / 24) * r, cy + Math.cos(k * TAU / 24) * r, z]), c); ring(3.9, .05, '#c8c8c8'); ring(3.4, .06, sn === 2 ? '#eef3f6' : '#4f8a45'); if (dd < 130) fir(cx, cy, .9); }
   for (const e of [-1, 1]) { rect(cx + e * (RW - .5) - .1, cy + RW, cx + e * (RW - .5) + .1, cy + B - RW, '#eee', .03); rect(cx + RW, cy + e * (RW - .5) - .1, cx + B - RW, cy + e * (RW - .5) + .1, '#eee', .03); }
   for (let t = SL + 2; t < B - SL - 2; t += 8) { rect(cx - .1, cy + t, cx + .1, cy + t + 3, '#fff', .03); rect(cx + t, cy - .1, cx + t + 3, cy + .1, '#fff', .03); }
+  drawDirt(i, j);
   if (dd < 150) for (let q = 0; q < 4; q++) {
     const hd = q * PI / 2, dx = Math.sin(hd), dy = Math.cos(hd), rx = Math.cos(hd), ry = -Math.sin(hd), P = (a, b, z = .04) => [cx - dx * a + rx * b, cy - dy * a + ry * b, z];
     flat([P(SL + .5, .2), P(SL + .5, 6.8), P(SL - .1, 6.8), P(SL - .1, .2)], '#fff');
@@ -1156,25 +1432,353 @@ function street(i, j) {
   }
 }
 
-function flush(arr, t) {
+function flush(arr, t, vb, up) {
   if (!arr.n) return;
-  GL.bindTexture(GL.TEXTURE_2D, t); GL.bufferData(GL.ARRAY_BUFFER, arr.a.subarray(0, arr.n), GL.STREAM_DRAW);
-  GL.vertexAttribPointer(A.p, 3, GL.FLOAT, false, 40, 0); GL.vertexAttribPointer(A.t, 2, GL.FLOAT, false, 40, 12); GL.vertexAttribPointer(A.c, 4, GL.FLOAT, false, 40, 20); GL.vertexAttribPointer(A.lit, 1, GL.FLOAT, false, 40, 36);
-  GL.drawArrays(GL.TRIANGLES, 0, arr.n / 10);
+  GL.bindTexture(GL.TEXTURE_2D, t); GL.bindBuffer(GL.ARRAY_BUFFER, vb || VBO);
+  if (!vb || up) GL.bufferData(GL.ARRAY_BUFFER, arr.a.subarray(0, arr.n), GL.STREAM_DRAW);
+  GL.vertexAttribPointer(A.p, 3, GL.FLOAT, false, 44, 0); GL.vertexAttribPointer(A.t, 2, GL.FLOAT, false, 44, 12); GL.vertexAttribPointer(A.c, 4, GL.FLOAT, false, 44, 20); GL.vertexAttribPointer(A.lit, 1, GL.FLOAT, false, 44, 36); GL.vertexAttribPointer(A.sf, 1, GL.FLOAT, false, 44, 40);
+  GL.drawArrays(GL.TRIANGLES, 0, arr.n / STRIDE);
 }
+/* ---------- кольори неба та світла за висотою сонця ---------- */
+/* висота°, зеніт, горизонт, пряме світло, розсіяне світло, хмари освітлені, хмари в тіні */
+const SKYK = [
+  [-30, [3, 6, 20], [13, 21, 45], [0, 0, 0], [1, 1, 1], [44, 52, 80], [18, 24, 44]],
+  [-9, [14, 22, 62], [62, 52, 98], [0, 0, 0], [.94, .93, 1.04], [98, 78, 120], [32, 34, 66]],
+  [-2, [40, 62, 128], [226, 108, 96], [0, 0, 0], [.8, .72, .88], [255, 122, 112], [78, 62, 112]],
+  [3, [68, 102, 172], [255, 146, 76], [.66, .30, .08], [.75, .65, .78], [255, 166, 92], [126, 86, 128]],
+  [11, [84, 136, 206], [250, 192, 132], [.66, .42, .18], [.74, .68, .76], [255, 214, 160], [160, 134, 160]],
+  [24, [76, 142, 224], [198, 218, 232], [.46, .40, .31], [.71, .73, .80], [255, 250, 240], [182, 196, 218]],
+  [55, [64, 134, 224], [180, 212, 240], [.38, .37, .33], [.74, .77, .83], [255, 255, 255], [188, 204, 226]]];
+const mix3 = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+function lightNow() {
+  const A_ = sunAng(); let n = 1; while (n < SKYK.length - 1 && SKYK[n][0] < A_.el) n++;
+  const a = SKYK[n - 1], b = SKYK[n], k = Math.max(0, Math.min(1, (A_.el - a[0]) / (b[0] - a[0])));
+  const L_ = { el: A_.el, az: A_.az, u: A_.u, zen: mix3(a[1], b[1], k), hor: mix3(a[2], b[2], k), sun: mix3(a[3], b[3], k), amb: mix3(a[4], b[4], k), cl: mix3(a[5], b[5], k), cd: mix3(a[6], b[6], k) };
+  if (A_.u < 100 || A_.u > 320) { const d = Math.max(0, 1 - Math.abs(A_.el - 3) / 12); L_.hor = mix3(L_.hor, [255, 152, 158], d * .5); L_.cl = mix3(L_.cl, [255, 168, 176], d * .4); }
+  const cover = cloudCover(), oc = Math.max(0, Math.min(1, (cover - .5) / .5)), nf = night(), br = 1 - nf * .88;
+  if (oc > 0) {
+    L_.zen = mix3(L_.zen, [104 * br, 118 * br, 140 * br + 5], oc); L_.hor = mix3(L_.hor, [166 * br + 6, 176 * br + 8, 190 * br + 14], oc * .92);
+    L_.cl = mix3(L_.cl, [186 * br + 10, 193 * br + 12, 204 * br + 18], oc); L_.cd = mix3(L_.cd, [92 * br + 8, 102 * br + 10, 120 * br + 18], oc);
+    L_.amb = mix3(L_.amb, [.86, .89, .94], oc * (1 - nf)); L_.sun = mix3(L_.sun, [0, 0, 0], oc * .94);
+  }
+  L_.cover = cover; L_.oc = oc; L_.nf = nf;
+  const e = A_.el * Math.PI / 180, es = Math.max(6, A_.el) * Math.PI / 180;
+  L_.dir = [Math.sin(A_.az) * Math.cos(e), Math.cos(A_.az) * Math.cos(e), Math.sin(e)];
+  L_.sdir = [Math.sin(A_.az) * Math.cos(es), Math.cos(A_.az) * Math.cos(es), Math.sin(es)];   /* для тіней: сонце не нижче 6° */
+  const v = Math.max(0, Math.min(1, (A_.u - SUNSET) / (DAY - SUNSET))), maz = (-30 + 52 * v) * Math.PI / 180, mel = (7.6 + 2.6 * Math.sin(Math.PI * v)) * Math.PI / 180;
+  L_.moon = [Math.sin(maz) * Math.cos(mel), Math.cos(maz) * Math.cos(mel), Math.sin(mel)];
+  return L_;
+}
+
+/* ---------- небо: градієнт, сонце, місяць, зорі, хмари ---------- */
+let SKYP, SKYU = {}, SKYB;
+function skyInit() {
+  SKYP = mkProg(`attribute vec2 q;void main(){gl_Position=vec4(q,0.0,1.0);}`, `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform vec4 view,vp;uniform vec3 zen,hor,sunD,moonD,cl,cd;uniform float nf,cover,oc,tm,el,fogk;
+float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}
+float fbm(vec2 p){float s=0.0,a=0.52;for(int k=0;k<5;k++){s+=a*noise(p);p=p*2.07+vec2(17.3,9.1);a*=0.5;}return s;}
+void main(){
+ float sx=gl_FragCoord.x,sy=vp.y-(gl_FragCoord.y-vp.z);
+ float r=(sx-vp.x*0.5)/view.z,u=(view.w-sy)/view.z;
+ vec3 d=normalize(vec3(r*view.y+view.x,-r*view.x+view.y,u));
+ float z=max(d.z,0.0);
+ vec3 col=mix(hor,zen,pow(smoothstep(0.0,0.62,z),0.62));
+ float cs=max(dot(d,sunD),0.0),clear=1.0-oc;
+ float dusk=clamp(1.0-abs(el-2.0)/13.0,0.0,1.0);
+ vec2 hd=normalize(d.xy+0.00001),hs_=normalize(sunD.xy+0.00001);
+ float side=pow(max(dot(hd,hs_),0.0),3.0);
+ col=mix(col,vec3(1.0,0.46,0.16),side*exp(-z*6.5)*dusk*0.85*clear);
+ col+=vec3(0.55,0.12,0.30)*exp(-pow((z-0.2)*6.0,2.0))*dusk*0.28*clear;
+ vec3 sunTint=mix(vec3(1.0,0.38,0.10),vec3(1.0,0.95,0.78),clamp(el/22.0,0.0,1.0));
+ float up=smoothstep(-4.0,1.0,el);
+ col+=sunTint*(pow(cs,10.0)*0.22+pow(cs,90.0)*0.38+pow(cs,900.0)*0.5)*clear*up;
+ float disk=smoothstep(0.99935,0.99956,cs)*clear*up;
+ col=mix(col,sunTint*1.15+vec3(0.0,0.05,0.04),disk);
+ float night=nf*(1.0-fogk);
+ if(night>0.02&&d.z>0.0){
+  vec2 g=vec2(atan(d.x,d.y),asin(clamp(d.z,-1.0,1.0)))*58.0;
+  for(int n=0;n<2;n++){
+   float sc=n==0?1.0:2.3;vec2 gg=g*sc,c=floor(gg);float h=h21(c+float(n)*31.7);
+   if(h>(n==0?0.86:0.9)){
+    vec2 pos=c+0.5+(vec2(h21(c+3.1),h21(c+7.7))-0.5)*0.6;
+    float big=h21(c+11.3),rad=n==0?0.07+big*big*0.13:0.11;
+    float st=smoothstep(rad,rad*0.2,length(gg-pos));
+    float tw=0.78+0.22*sin(tm*(1.5+big*3.0)+h*60.0);
+    vec3 tint=mix(vec3(0.75,0.83,1.0),vec3(1.0,0.9,0.72),h21(c+5.5));
+    col+=tint*st*tw*night*(n==0?0.65+big*0.8:0.42)*smoothstep(0.015,0.16,d.z);
+   }
+  }
+  float band=dot(d,normalize(vec3(0.62,-0.35,0.70)));
+  float mw=exp(-band*band*22.0)*(0.35+fbm(d.xy*7.0+d.z*5.0));
+  col+=vec3(0.30,0.34,0.55)*mw*0.2*night*smoothstep(0.03,0.3,d.z);
+  float md=acos(clamp(dot(d,moonD),-1.0,1.0)),R=0.028;
+  col+=vec3(0.45,0.55,0.80)*(exp(-md*22.0)*0.28+exp(-md*5.0)*0.06)*night;
+  if(md<R*1.1){
+   vec3 mr=normalize(cross(moonD,vec3(0.0,0.0,1.0))),mu=cross(mr,moonD);
+   vec2 m=vec2(dot(d,mr),dot(d,mu))/R;
+   float edge=smoothstep(1.02,0.95,length(m));
+   float spots=fbm(m*2.3+4.0),cr=smoothstep(0.55,0.75,noise(m*5.0+9.0));
+   vec3 mc=vec3(0.96,0.95,0.86)*(0.72+0.42*spots)-cr*0.09;
+   float shade=smoothstep(-0.25,0.35,m.x+0.55*sqrt(max(0.0,1.0-m.y*m.y)));
+   col=mix(col,mc*(0.16+0.84*shade),edge*night);
+  }
+ }
+ if(d.z>0.0){
+  vec2 p=d.xy/(d.z+0.13);
+  float n=fbm(p*1.15+vec2(tm*0.008,tm*0.003));
+  float thr=mix(0.78,0.14,cover);
+  float dens=smoothstep(thr,thr+0.24,n);
+  dens=max(dens,oc*0.92)*smoothstep(0.0,0.09,d.z);
+  float shapeL=fbm(p*1.15+vec2(tm*0.008,tm*0.003)-hs_*0.12);
+  float lit=clamp(0.55+(n-shapeL)*3.2+side*0.25*clear,0.0,1.0);
+  lit=mix(lit,fbm(p*2.6-vec2(tm*0.02,0.0))*0.9,oc);
+  vec3 cc=mix(cd,cl,lit);
+  cc+=sunTint*pow(cs,14.0)*0.35*clear*up*(1.0-dens*0.5);
+  col=mix(col,cc,dens*mix(0.9,0.98,oc));
+ }
+ col=mix(col,hor,fogk*0.85);
+ col+=(h21(gl_FragCoord.xy)-0.5)/255.0;
+ gl_FragColor=vec4(col,1.0);}`, ['q']);
+  for (const n of ['view', 'vp', 'zen', 'hor', 'sunD', 'moonD', 'cl', 'cd', 'nf', 'cover', 'oc', 'tm', 'el', 'fogk']) SKYU[n] = GL.getUniformLocation(SKYP, n);
+  SKYB = GL.createBuffer(); GL.bindBuffer(GL.ARRAY_BUFFER, SKYB); GL.bufferData(GL.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), GL.STATIC_DRAW);
+}
+function drawSky(L_, w, h, fog) {
+  if (!SKYP) skyInit();
+  GL.useProgram(SKYP); GL.disable(GL.DEPTH_TEST); GL.disable(GL.BLEND);
+  GL.bindBuffer(GL.ARRAY_BUFFER, SKYB); GL.enableVertexAttribArray(0); GL.vertexAttribPointer(0, 2, GL.FLOAT, false, 8, 0);
+  const v3 = (n, c, k = 1) => GL.uniform3f(SKYU[n], c[0] / k, c[1] / k, c[2] / k);
+  GL.uniform4f(SKYU.view, SIN, COS, FOC, HOR); GL.uniform4f(SKYU.vp, w, h, glc.height - h, 0);
+  v3('zen', fog ? FOGC : L_.zen, 255); v3('hor', FOGC, 255); v3('sunD', L_.dir); v3('moonD', L_.moon); v3('cl', L_.cl, 255); v3('cd', L_.cd, 255);
+  GL.uniform1f(SKYU.nf, L_.nf); GL.uniform1f(SKYU.cover, L_.cover); GL.uniform1f(SKYU.oc, L_.oc); GL.uniform1f(SKYU.tm, S.time % 3600); GL.uniform1f(SKYU.el, L_.el); GL.uniform1f(SKYU.fogk, fog ? 1 : 0);
+  GL.drawArrays(GL.TRIANGLES, 0, 3);
+  GL.useProgram(PRG); GL.enable(GL.BLEND);
+}
+
+/* ---------- карта тіней ---------- */
+let SHP, SHU = {}, SHFB, SHTEX, SHSIZE = 0, shadowsOn = true;
+const SHR = 58, SHD = 260;
+function shadowInit() {
+  const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+  SHSIZE = Math.min(coarse ? 1024 : 2048, GL.getParameter(GL.MAX_TEXTURE_SIZE));
+  SHP = mkProg(`attribute vec3 p;attribute vec2 t;attribute vec4 c;uniform vec3 lr,lu,ld,org;uniform vec2 rd;varying vec2 vt;varying float va;varying float vz;
+void main(){float x=(dot(p,lr)-org.x)/rd.x,y=(dot(p,lu)-org.y)/rd.x,z=-(dot(p,ld)-org.z)/rd.y;vt=t;va=c.a;vz=z*0.5+0.5;gl_Position=vec4(x,y,z,1.0);}`, `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D s;varying vec2 vt;varying float va;varying float vz;
+void main(){if(texture2D(s,vt).a*va<0.5)discard;vec3 e=fract(clamp(vz,0.0,0.999999)*vec3(1.0,255.0,65025.0));e-=e.yzz*vec3(1.0/255.0,1.0/255.0,0.0);gl_FragColor=vec4(e,1.0);}`, ['p', 't', 'c']);
+  for (const n of ['lr', 'lu', 'ld', 'org', 'rd']) SHU[n] = GL.getUniformLocation(SHP, n);
+  SHTEX = GL.createTexture(); GL.activeTexture(GL.TEXTURE1); GL.bindTexture(GL.TEXTURE_2D, SHTEX);
+  GL.texImage2D(GL.TEXTURE_2D, 0, GL.RGBA, SHSIZE, SHSIZE, 0, GL.RGBA, GL.UNSIGNED_BYTE, null);
+  for (const [k, v] of [[GL.TEXTURE_MIN_FILTER, GL.NEAREST], [GL.TEXTURE_MAG_FILTER, GL.NEAREST], [GL.TEXTURE_WRAP_S, GL.CLAMP_TO_EDGE], [GL.TEXTURE_WRAP_T, GL.CLAMP_TO_EDGE]]) GL.texParameteri(GL.TEXTURE_2D, k, v);
+  GL.activeTexture(GL.TEXTURE0);
+  SHFB = GL.createFramebuffer(); GL.bindFramebuffer(GL.FRAMEBUFFER, SHFB);
+  const rb = GL.createRenderbuffer(); GL.bindRenderbuffer(GL.RENDERBUFFER, rb); GL.renderbufferStorage(GL.RENDERBUFFER, GL.DEPTH_COMPONENT16, SHSIZE, SHSIZE);
+  GL.framebufferRenderbuffer(GL.FRAMEBUFFER, GL.DEPTH_ATTACHMENT, GL.RENDERBUFFER, rb);
+  GL.framebufferTexture2D(GL.FRAMEBUFFER, GL.COLOR_ATTACHMENT0, GL.TEXTURE_2D, SHTEX, 0);
+  if (GL.checkFramebufferStatus(GL.FRAMEBUFFER) !== GL.FRAMEBUFFER_COMPLETE) shadowsOn = false;
+  GL.bindFramebuffer(GL.FRAMEBUFFER, null);
+}
+/* базис світла в координатах камери та прив’язка до сітки, щоб тіні не мерехтіли */
+function shadowSetup(L_) {
+  const s = L_.sdir, hl = Math.hypot(s[0], s[1]) || 1, r = [-s[1] / hl, s[0] / hl, 0], u = [s[1] * r[2] - s[2] * r[1], s[2] * r[0] - s[0] * r[2], s[0] * r[1] - s[1] * r[0]];
+  const cam = v => [v[0] * COS - v[1] * SIN, v[2], v[0] * SIN + v[1] * COS];
+  const C = [CX + SIN * 34, CY + COS * 34, 0], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], tx = 2 * SHR / SHSIZE;
+  const rel = [C[0] - CX, C[1] - CY, -CZ], snap = v => { const w = dot(C, v); return dot(rel, v) + Math.floor(w / tx) * tx - w; };
+  return { lr: cam(r), lu: cam(u), ld: cam(s), org: [snap(r), snap(u), dot(rel, s)] };
+}
+function shadowPass(M, list) {
+  GL.bindFramebuffer(GL.FRAMEBUFFER, SHFB); GL.viewport(0, 0, SHSIZE, SHSIZE); GL.disable(GL.SCISSOR_TEST);
+  GL.clearColor(1, 1, 1, 1); GL.enable(GL.DEPTH_TEST); GL.depthMask(true); GL.depthFunc(GL.LEQUAL); GL.clear(GL.COLOR_BUFFER_BIT | GL.DEPTH_BUFFER_BIT); GL.disable(GL.BLEND);
+  GL.useProgram(SHP);
+  GL.uniform3fv(SHU.lr, M.lr); GL.uniform3fv(SHU.lu, M.lu); GL.uniform3fv(SHU.ld, M.ld); GL.uniform3fv(SHU.org, M.org); GL.uniform2f(SHU.rd, SHR, SHD);
+  for (let n = 0; n < 5; n++) GL.disableVertexAttribArray(n);
+  for (const n of [0, 1, 2]) GL.enableVertexAttribArray(n);
+  for (const q of list) {
+    if (!q.arr.n) continue;
+    GL.bindTexture(GL.TEXTURE_2D, q.t); GL.bindBuffer(GL.ARRAY_BUFFER, q.vb);
+    if (q.up) GL.bufferData(GL.ARRAY_BUFFER, q.arr.a.subarray(0, q.arr.n), GL.STREAM_DRAW);
+    GL.vertexAttribPointer(0, 3, GL.FLOAT, false, STRIDE * 4, 0); GL.vertexAttribPointer(1, 2, GL.FLOAT, false, STRIDE * 4, 12); GL.vertexAttribPointer(2, 4, GL.FLOAT, false, STRIDE * 4, 20);
+    GL.drawArrays(GL.TRIANGLES, 0, q.arr.n / STRIDE);
+  }
+  GL.bindFramebuffer(GL.FRAMEBUFFER, null); GL.useProgram(PRG);
+}
+const VBOS = { solid: new Map(), no: new Map(), cast: new Map() };
+const withVB = (m, store) => [...m].map(([t, arr]) => { let vb = store.get(t); if (!vb) store.set(t, vb = GL.createBuffer()); return { t, arr, vb, up: true }; });
+
+/* ---------- плоскі м’які тіні під авто й людьми (щоб не «висіли» й уночі) ---------- */
+function blob(x, y, h, w, l, a) {
+  const s = Math.sin(h), c = Math.cos(h), P = (rx, f) => [x + c * rx * w / 2 + s * f * l / 2, y - s * rx * w / 2 + c * f * l / 2, .052];
+  flat([P(-.7, 1), P(.7, 1), P(1, .78), P(1, -.78), P(.7, -1), P(-.7, -1), P(-1, -.78), P(-1, .78)], [6, 8, 18, a]);
+}
+
+/* ---------- калюжі та ґрунтовки ---------- */
+function puddlesOn(x0, y0, rad, fn) {
+  for (const vert of [true, false]) {
+    const along = vert ? y0 : x0, cross = vert ? x0 : y0, ri = Math.round(cross / B);
+    if (Math.abs(cross - ri * B) > rad + RW) continue;
+    for (let k = Math.floor((along - rad) / 13); k <= Math.floor((along + rad) / 13); k++) {
+      const q = hs(ri * 3 + (vert ? 0 : 7919), k, 201); if (q < .3) continue;
+      const side = hs(k, ri, 202) > .5 ? 1 : -1, off = ri * B + side * (3.5 + (hs(k, ri, 203) - .5) * 3.4), pos = k * 13 + 3 + hs(ri, k, 204) * 7;
+      const al = 1.7 + hs(k, ri, 205) * 2.6, ac = .85 + hs(ri, k, 206) * .95, x = vert ? off : pos, y = vert ? pos : off;
+      const cx = Math.round(x / B), cy = Math.floor(y / B);
+      if (vert && (tunAt(cx, cy) || dirtSeg(true, cx, cy) && onDirtSpan(y))) continue;
+      if (!vert && dirtSeg(false, Math.floor(x / B), Math.round(y / B)) && onDirtSpan(x)) continue;
+      if (fn(x, y, vert ? ac : al, vert ? al : ac, k + ri * 31)) return true;
+    }
+  }
+  return false;
+}
+const puddleAt = (x, y) => onRoad(x, y) && puddlesOn(x, y, 4, (px, py, rx, ry) => ((x - px) / rx) ** 2 + ((y - py) / ry) ** 2 < 1);
+const onDirtSpan = t => { const m = ((t % B) + B) % B; return m > SL + 6 && m < B - SL - 6; };
+const DIRT = new Map();
+function dirtSeg(vert, i, j) {
+  const key = (vert ? 'v' : 'h') + i + ',' + j; let r = DIRT.get(key); if (r !== undefined) return r;
+  if (vert) r = dist_(i, j) === 'private' && dist_(i - 1, j) === 'private' && hs(i, j, 207) > .3 && !(hs(i, j, 22) > .93) && !(hs(i, j, 9) > .93 || hs(i - 1, j, 9) > .93 || hs(i + 1, j, 9) > .93) && !(hs(i, j, 50) > .9 || hs(i, j, 31) > .8 || hs(i, j, 60) > .8 || hs(i, j, 1) > .6 || hs(i, j, 7) > .82) && !hasSTO(i, j) && !isMall(i, j) && !isMall(i - 1, j);
+  else r = dist_(i, j) === 'private' && dist_(i, j - 1) === 'private' && hs(i, j, 208) > .4 && !(hs(j, 0, 30) > .72) && !isMall(i, j) && !isMall(i, j - 1);
+  if (DIRT.size > 500) DIRT.clear(); DIRT.set(key, r); return r;
+}
+function dirtAt(x, y) {
+  const ri = Math.round(x / B), rj = Math.round(y / B);
+  if (Math.abs(x - ri * B) < RW) return onDirtSpan(y) && dirtSeg(true, ri, Math.floor(y / B));
+  if (Math.abs(y - rj * B) < RW) return onDirtSpan(x) && dirtSeg(false, Math.floor(x / B), rj);
+  return false;
+}
+function drawDirt(i, j) {
+  for (const vert of [true, false]) {
+    if (!dirtSeg(vert, i, j)) continue;
+    const cx = i * B, cy = j * B, a = SL + 6, b = B - SL - 6, wetD = Math.min(1, S.wet || 0), snow = S.season === 2;
+    const base = snow ? [196, 196, 190] : mix3([164, 128, 90], [104, 80, 58], wetD), rut = mul(base, .8), edge = mul(base, .9);
+    const P = (c, t, z) => vert ? [cx + c, cy + t, z] : [cx + t, cy + c, z];
+    const Q = (c0, c1, t0, t1, col_, z) => flat([P(c0, t0, z), P(c1, t0, z), P(c1, t1, z), P(c0, t1, z)], col_);
+    Q(-RW, RW, a, b, base, .036);
+    for (const c of [-4.3, -2.7, 2.7, 4.3]) Q(c - .26, c + .26, a, b, rut, .038);
+    Q(-.35, .35, a, b, snow ? base : mix3(base, [112, 128, 70], .45), .038);
+    for (let t = a; t < b; t += 2.4) {
+      const px = vert ? cx : cx + t, py = vert ? cy + t : cy; if (Math.hypot(px - CX, py - CY) > 60) continue;
+      for (const e of [-1, 1]) flat([P(e * RW, t, .037), P(e * (RW + .25 + hs(t | 0, e, 209) * .8), t + 1.2, .037), P(e * RW, t + 2.4, .037)], edge);
+      for (let n = 0; n < 4; n++) { const c = (hs(t | 0, n, 210) - .5) * (RW * 2 - 1), tt = t + hs(n, t | 0, 211) * 2.2, sz = .08 + hs(n, i + j, 212) * .14; Q(c, c + sz, tt, tt + sz, mul(base, n % 2 ? 1.2 : .68), .039); }
+    }
+  }
+}
+function drawPuddles(L_) {
+  const wet = S.wet || 0; if (wet < .04 || S.season === 2) return;
+  const sky = mix3(L_.hor, L_.zen, .55), water = mix3([50, 56, 66], sky, .62), shine = mix3(sky, [255, 255, 255], .3 * (1 - L_.nf));
+  puddlesOn(CX + SIN * 30, CY + COS * 30, 46, (x, y, rx, ry, id) => {
+    const grow = .45 + .55 * Math.min(1, wet * 1.3), ring = (k, z, c, dx, dy) => flat(Array.from({ length: 14 }, (_, n) => { const a = n * TAU / 14, w = (.82 + hs(id, n, 213) * .34) * k * grow; return [x + dx + Math.sin(a) * rx * w, y + dy + Math.cos(a) * ry * w, z]; }), c);
+    ring(1.14, .046, [30, 32, 40, .3 * Math.min(1, wet * 2)], 0, 0); ring(1, .047, [water[0], water[1], water[2], .86 * Math.min(1, wet * 1.6)], 0, 0); ring(.45, .048, [shine[0], shine[1], shine[2], .4 * Math.min(1, wet * 1.6)], rx * .12, ry * .18);
+    if (raining() && Math.hypot(x - CX, y - CY) < 28) for (let n = 0; n < 2; n++) { const t = (S.time * 1.4 + hs(id, n) * 3) % 1, ph = Math.floor(S.time * 1.4 + hs(id, n) * 3), ox = (hs(id + ph, n, 214) - .5) * rx, oy = (hs(n, id + ph, 215) - .5) * ry, R_ = .06 + t * .34, c = [shine[0], shine[1], shine[2], .6 * (1 - t)]; for (let s = 0; s < 10; s++) { const a = s * TAU / 10, b = (s + 1) * TAU / 10; flat([[x + ox + Math.sin(a) * R_, y + oy + Math.cos(a) * R_, .049], [x + ox + Math.sin(b) * R_, y + oy + Math.cos(b) * R_, .049], [x + ox + Math.sin(b) * (R_ + .035), y + oy + Math.cos(b) * (R_ + .035), .049], [x + ox + Math.sin(a) * (R_ + .035), y + oy + Math.cos(a) * (R_ + .035), .049]], c); } }
+    return false;
+  });
+}
+
+/* ---------- частинки: іскри, бризки, пил, дим ---------- */
+function splashSound(k) {
+  if (!AC) return;
+  try { const n = AC.sampleRate * .45 | 0, buf = AC.createBuffer(1, n, AC.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2.2); const src = AC.createBufferSource(), f = AC.createBiquadFilter(), v = AC.createGain(); src.buffer = buf; f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = .6; v.gain.value = .04 + .14 * k; src.connect(f); f.connect(v); v.connect(AC.destination); src.start(); } catch (e) { }
+}
+const rnd = (a, b) => a + Math.random() * (b - a);
+function emit(p) { if (parts.length < 800) parts.push(p); }
+function wheelFx(dt) {
+  S.splash = Math.max(0, (S.splash || 0) - dt);
+  const wet = S.wet || 0, snow = S.season === 2;
+  const one = (c, v, me) => {
+    if (Math.abs(v) < 1.6) return;
+    const s = Math.sin(c.h), co = Math.cos(c.h), dir = v < 0 ? -1 : 1, sp = Math.abs(v), soft = Math.min(1, sp / 14);
+    for (const front of [1, -1]) for (const e of [-1, 1]) {
+      const x = c.x + co * e * c.w * .47 + s * front * c.l * .33, y = c.y - s * e * c.w * .47 + co * front * c.l * .33;
+      if (!snow && wet > .15 && puddleAt(x, y)) {
+        const n = Math.floor(dt * (35 + sp * 17) * Math.min(1, wet * 1.5) + Math.random());
+        for (let k = 0; k < n; k++) { const out = e * rnd(.6, 2.2 + sp * .16), fw = sp * rnd(.2, .55) * dir; emit({ k: 'w', x, y, z: .12, vx: co * out + s * fw, vy: -s * out + co * fw, vz: rnd(.8, 1.4 + soft * 3.4), l: rnd(.35, .75), m: .75, r: rnd(.05, .13) }); }
+        if (sp > 6 && Math.random() < dt * 14) emit({ k: 'mi', x, y, z: .4, vx: co * e * 1.4 + s * sp * .3 * dir, vy: -s * e * 1.4 + co * sp * .3 * dir, vz: rnd(.5, 1.3), l: .7, m: .7, r: .4 });
+        if (me && front === 1 && sp > 7 && !(S.inPud > 0)) { S.splash = .75; S.splashK = Math.min(1, sp / 18); S.splashE = e; splashSound(S.splashK); }
+        if (me) S.inPud = .25;
+      } else if (front === -1) {
+        const road = onRoad(x, y), dirt = road && dirtAt(x, y), off = !road && !offOk(x, y) && !solidAt(x, y);
+        if (dirt || off) {
+          if (wet > .35 && !snow) { if (Math.random() < dt * sp * 2.4) emit({ k: 'm', x, y, z: .15, vx: -s * dir * rnd(.5, 2.5) + co * e * rnd(0, 1.4), vy: -co * dir * rnd(.5, 2.5) - s * e * rnd(0, 1.4), vz: rnd(.8, 2.6) * soft + .5, l: rnd(.4, .8), m: .8, r: rnd(.06, .13) }); }
+          else { const n = Math.floor(dt * (9 + sp * 3.4) + Math.random()); for (let k = 0; k < n; k++) emit({ k: 'd', x: x + rnd(-.2, .2), y: y + rnd(-.2, .2), z: .25, vx: -s * dir * sp * rnd(.02, .2) + co * e * rnd(0, .9), vy: -co * dir * sp * rnd(.02, .2) - s * e * rnd(0, .9), vz: rnd(.25, 1.1), l: rnd(1, 2.1), m: 2.1, r: rnd(.36, .62) * (.6 + soft * .65) }); }
+        } else if (!snow && wet > .55 && road && sp > 11 && Math.random() < dt * sp * .9) emit({ k: 'mi', x, y, z: .3, vx: s * dir * sp * .25 + rnd(-.6, .6), vy: co * dir * sp * .25 + rnd(-.6, .6), vz: rnd(.3, 1), l: .6, m: .6, r: .35 });
+      }
+    }
+  };
+  S.inPud = Math.max(0, (S.inPud || 0) - dt);
+  one({ x: S.x, y: S.y, h: S.h, w: S.car.w, l: S.car.l }, S.speed / 3.6, true);
+  for (const c of cars) if (!c.cyc && Math.abs(c.x - S.x) < 45 && Math.abs(c.y - S.y) < 45) one(c, c.v || 0, false);
+}
+function stepParts(dt) {
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i]; p.l -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += (p.vz || 0) * dt;
+    if (p.s) { p.vz -= 11 * dt; if (p.z < .04 && p.vz < 0) { p.z = .04; p.vz = -p.vz * .38; p.vx *= .72; p.vy *= .72; } }
+    else if (p.k === 'w' || p.k === 'm') p.vz -= 9.8 * dt;
+    else { const f = Math.pow(p.k === 'd' ? .22 : .45, dt); p.vx *= f; p.vy *= f; if (p.k === 'd') p.vz *= Math.pow(.4, dt); }
+    if (p.l <= 0 || p.z < 0) parts.splice(i, 1);
+  }
+}
+function burst(x, y, n) {
+  for (let k = 0; k < n * 2.6; k++) { const a = Math.random() * TAU, v = rnd(2, 11); emit({ s: true, x: x + rnd(-.3, .3), y: y + rnd(-.3, .3), z: rnd(.35, 1), vx: Math.sin(a) * v, vy: Math.cos(a) * v, vz: rnd(.5, 6), l: rnd(.3, 1.2), m: 1.2 }); }
+  for (let k = 0; k < n * .6; k++) emit({ s: false, x, y, z: .5 + Math.random() * .6, vx: rnd(-3, 3), vy: rnd(-3, 3), vz: rnd(.4, 2), l: rnd(.8, 2.2), m: 2.2 });
+  emit({ k: 'f', x, y, z: .8, vx: 0, vy: 0, vz: 0, l: .16, m: .16 });
+}
+function drawParts(L_) {
+  if (!parts.length) return;
+  const soft = newBuf(), day = 1 - L_.nf * .65, tint = [(L_.amb[0] + L_.sun[0] * .8) * day, (L_.amb[1] + L_.sun[1] * .8) * day, (L_.amb[2] + L_.sun[2] * .8) * day];
+  const puff = (x, y, z, r, c, a) => { const hx = COS * r, hy = -SIN * r, P = [[x - hx, y - hy, z - r], [x + hx, y + hy, z - r], [x + hx, y + hy, z + r], [x - hx, y - hy, z + r]]; PSF = 2; for (const k of [0, 1, 2, 0, 2, 3]) vtx(soft, P[k], FULL[k][0], FULL[k][1], c, a, 1); };
+  const C = (r, g_, b) => [Math.min(255, r * tint[0]), Math.min(255, g_ * tint[1]), Math.min(255, b * tint[2])];
+  for (const p of parts) {
+    const d = (p.x - CX) * SIN + (p.y - CY) * COS; if (d < .6 || d > 120) continue;
+    const q = Math.max(0, Math.min(1, p.l / p.m));
+    if (p.s) {
+      const k = .035, tx = p.x - p.vx * k, ty = p.y - p.vy * k, tz = p.z - p.vz * k, dx = p.x - tx, dy = p.y - ty, dz = p.z - tz, vx = p.x - CX, vy = p.y - CY, vz = p.z - CZ;
+      let sx = dy * vz - dz * vy, sy = dz * vx - dx * vz, sz = dx * vy - dy * vx; const m = .022 / (Math.hypot(sx, sy, sz) || 1); sx *= m; sy *= m; sz *= m;
+      poly([[tx, ty, tz], [p.x - sx, p.y - sy, p.z - sz], [p.x + dx * .12, p.y + dy * .12, p.z + dz * .12], [p.x + sx, p.y + sy, p.z + sz]], [255, 120 + q * 130, 20 + q * 120], { add: 1, a: Math.min(1, q * 2.2) });
+      if (d < 40) lamp3(p.x, p.y, p.z, .11, [255, 170, 60], q * .9);
+    } else if (p.k === 'f') { lamp3(p.x, p.y, p.z, 2.4, [255, 190, 90], q * .9); lamp3(p.x, p.y, p.z, .8, [255, 250, 220], q); }
+    else if (p.k === 'w') puff(p.x, p.y, p.z, p.r * 1.5, C(214, 232, 248), .95 * Math.min(1, q * 2));
+    else if (p.k === 'm') puff(p.x, p.y, p.z, p.r * 1.4, C(98, 70, 46), Math.min(1, q * 2.4));
+    else if (p.k === 'mi') puff(p.x, p.y, p.z, p.r * (1 + (1 - q) * 2.4), C(205, 216, 228), .34 * q);
+    else if (p.k === 'd') puff(p.x, p.y, p.z + p.r * (1 - q), p.r * (1 + (1 - q) * 2.8), C(...(S.season === 2 ? [232, 236, 242] : [222, 194, 152])), .72 * q);
+    else puff(p.x, p.y, p.z, .3 + (1 - q) * .8, [115, 115, 118], Math.min(.8, q));
+  }
+  if (soft.n) glass_.push({ t: GLOWT, arr: soft, d: 0 });
+}
+/* краплі на склі, коли заїхав у калюжу (вид із салону) */
+function splashOverlay(w, h) {
+  if (!(S.splash > 0) || S.view === 2) return;
+  const t = .75 - S.splash, k = S.splashK || .5, e = S.splashE || 1, a = Math.min(1, S.splash * 2.2);
+  for (let n = 0; n < 150 * k; n++) {
+    const bx = w * (.5 + e * (.12 + hs(n, 1, 220) * .38)), vx = e * w * (hs(n, 2, 221) - .25) * .55, vy = h * (1 + hs(n, 3, 222) * 1.5) * (.5 + k * .5);
+    const x = bx + vx * t, y = h * .96 - vy * t + h * 1.55 * t * t, r = 2.5 + hs(n, 4, 223) * 9 * k;
+    X.fillStyle = 'rgba(228,240,255,' + (a * (.4 + hs(n, 5, 224) * .5)) + ')'; X.beginPath(); X.ellipse(x, y, r * .7, r * (1.1 + t), -e * .35, 0, TAU); X.fill();
+  }
+}
+
 function render(cx2, w, h, cam, foc, mini) {
   if (!GL) return;
   if (!PRG) glInit();
   CX = cam.x; CY = cam.y; CZ = cam.z; SIN = Math.sin(cam.yaw); COS = Math.cos(cam.yaw); FOC = foc; W2 = w / 2; HOR = h * (cam.hor || .5);
-  ground_.clear(); solid_.clear(); glass_.length = 0; glow_.length = 0; poolN = 0;
+  ground_.clear(); solid_.clear(); solidNo_.clear(); cast_.clear(); glass_.length = 0; glow_.length = 0; poolN = 0; CASTONLY = false;
   const fog = foggy(), wet = raining(), nf = night(), sn = S.season, tk = segKind(CX, CY) === 'tunnel'; nightV = nf;
-  FOGD = fog ? 90 : 420; FOGC = fog ? [195, 200, 205] : wet ? [170, 180, 195] : [185, 210, 235];
-  if (nf > 0) FOGC = FOGC.map((v, k) => v * (1 - nf) + [12, 18, 40][k] * nf);
+  const L_ = lightNow();
+  FOGD = fog ? 90 : 420; FOGC = fog ? mix3([196, 200, 206], [16, 22, 42], nf * .9) : L_.hor;
+  SUNW = L_.sdir; GSF = .62 + .38 * L_.sdir[2]; SUNSIDE = [Math.cos(L_.az), -Math.sin(L_.az)];
+  CASTING = shadowsOn && !mini && !fog && Math.max(...L_.sun) > .05;
+  rect(CX - 640, CY - 640, CX + 640, CY + 640, sn === 2 ? '#e4eaee' : sn === 1 ? '#857b50' : '#6f8a64', -.02);
   const ci = Math.round(CX / B), cj = Math.round(CY / B);
   world(mini, ci, cj);
   for (const c of cars) if (Math.hypot(c.x - CX, c.y - CY) < (mini ? 150 : 260)) { if (c.cyc) cycB3(c, c.x, c.y); else carItems(c, mini); }
-  for (const o of STAT) if (Math.hypot(o.x - CX, o.y - CY) < (mini ? 70 : 150)) { if (o.isle) { box(o.x, o.y, 0, o.w, o.l, 0, .3, [196, 192, 182]); box(o.x, o.y, 0, o.w - .35, o.l - .35, .3, .38, S.season === 2 ? [236, 242, 246] : [82, 140, 66]); if (!mini) { tree(o.x, o.y, .75, Math.abs(o.y | 0) % 4); bush(o.x, o.y - 1.5, .6); bush(o.x, o.y + 1.5, .6); } } else if (o.ob) { box(o.x, o.y, 0, o.w * .35, o.l, .25, 1, (o.y / 5 | 0) % 2 ? [235, 120, 20] : [240, 240, 240]); cone(o.x - 1.1, o.y, .4, 0, .9, [240, 110, 20], 6); } else carItems(o, mini || Math.hypot(o.x - CX, o.y - CY) > 55); }
+  for (const o of STAT) if (Math.hypot(o.x - CX, o.y - CY) < (mini ? 70 : 150)) { if (o.pillar) { box(o.x, o.y, 0, .55, .55, 0, 4.4, [120, 122, 134]); box(o.x, o.y, 0, .6, .6, .35, .75, [244, 196, 30], { lit: .4 }); box(o.x, o.y, 0, .59, .59, 1.1, 1.3, [20, 20, 24]); if (!mini) { box(o.x, o.y, 0, .24, 10.6, 4.25, 4.45, [74, 76, 90]); box(o.x, o.y, 0, .12, 3, 4.12, 4.25, [150, 240, 255], { lit: 1 }); } } else if (o.isle) { box(o.x, o.y, 0, o.w, o.l, 0, .3, [196, 192, 182]); box(o.x, o.y, 0, o.w - .35, o.l - .35, .3, .38, S.season === 2 ? [236, 242, 246] : [82, 140, 66]); if (!mini) { if (o.small) bush(o.x, o.y, .7); else plant(o.x, o.y, .75, Math.abs(o.y | 0) % 5 + 1); if (!o.small) { bush(o.x, o.y - 2.4, .6); bush(o.x, o.y + 2.4, .6); } } } else if (o.ob) { box(o.x, o.y, 0, o.w * .35, o.l, .25, 1, (o.y / 5 | 0) % 2 ? [235, 120, 20] : [240, 240, 240]); cone(o.x - 1.1, o.y, .4, 0, .9, [240, 110, 20], 6); } else carItems(o, mini || Math.hypot(o.x - CX, o.y - CY) > 55); }
   surDraw(mini);
+  if (!mini) drawPuddles(L_);
+  if (CASTING && S.view !== 2) { CASTONLY = true; carItems({ x: S.x, y: S.y, h: S.h, ty: S.car.ty, w: S.car.w, l: S.car.l, col: S.car.col, brake: false, dmg: 0 }, true); CASTONLY = false; }
   for (const t of trams) for (let k = 0; k < 3; k++) { const tx = t.x - t.dir * k * 8.6; box(tx, t.y, PI / 2, 2.4, 8.4, .5, 3.4, k ? [235, 235, 240] : [215, 45, 45]); box(tx, t.y, PI / 2, 2.46, 8, 1.6, 2.6, [60, 85, 115]); box(tx, t.y, PI / 2, 2.2, 7, .15, .5, [30, 30, 34]); }
   if (S.pol) { carItems(S.pol.car, mini); if (!mini) regB3('y', S.pol.x, S.pol.y); }
   if (S.view === 2 && !mini) carItems({ x: S.x, y: S.y, h: S.h, ty: S.car.ty, w: S.car.w, l: S.car.l, col: S.car.col, brake: !!keys.ArrowDown, dmg: S.dmg }, false);
@@ -1183,25 +1787,34 @@ function render(cx2, w, h, cam, foc, mini) {
     for (const b of birds) bill(b.x, b.y, b.z, 'bird' + (b.fl ? (S.time * 8 | 0) % 2 : 2), .5, .4, 80, (x, y, k) => { X.strokeStyle = '#555'; X.lineWidth = 3; const wv = b.fl && (S.time * 8 | 0) % 2 ? .14 * k : .03 * k; X.beginPath(); X.moveTo(x - .2 * k, y - .15 * k - wv); X.lineTo(x, y - .1 * k); X.lineTo(x + .2 * k, y - .15 * k - wv); X.stroke(); circ(x, y - .1 * k, .08 * k, '#7d818a'); });
     for (const w_ of walkers) if (Math.hypot(w_.x - CX, w_.y - CY) < 100) { pedB3(w_, w_.x, w_.y); if (w_.dog) pedB3({ k: 3, col: '#a0713f', ph: w_.ph }, w_.x + .8, w_.y + w_.dir * .9); }
     for (const p of peds) pedB3(p, p.x, p.y);
-    for (const p of parts) { if (p.s) lamp3(p.x, p.y, p.z, .18, [255, 175, 50], 1); else { const r = .6 + (1 - p.l / p.m) * 1.6; sprite(p.x, p.y, p.z - r / 2, r, r, GLOWT, { a: Math.max(0, Math.min(.9, p.l / p.m)) }); const q_ = glass_[glass_.length - 1].arr, g_ = q_.a; for (let q = 0; q < q_.n; q += 10) g_[q + 5] = g_[q + 6] = g_[q + 7] = .45; } }
+    drawParts(L_);
     if (S.season === 2 || S.season === 1) seasonGround();
   }
   /* ---- вивід на відеокарту ---- */
   const dpr = 1; if (glc.width < w * dpr || glc.height < h * dpr) { glc.width = Math.max(glc.width, w); glc.height = Math.max(glc.height, h); }
   GL.viewport(0, glc.height - h, w, h); GL.enable(GL.SCISSOR_TEST); GL.scissor(0, glc.height - h, w, h);
-  const sky = fog ? [196, 200, 206] : wet ? [132, 147, 166] : [96, 164, 232], sc_ = sky.map((v, k) => v * (1 - nf) + [6, 10, 28][k] * nf);
-  GL.clearColor(sc_[0] / 255, sc_[1] / 255, sc_[2] / 255, 1); GL.depthMask(true); GL.clear(GL.COLOR_BUFFER_BIT | GL.DEPTH_BUFFER_BIT);
-  GL.bindBuffer(GL.ARRAY_BUFFER, VBO);
+  const lists = { solid: withVB(solid_, VBOS.solid), no: withVB(solidNo_, VBOS.no), cast: withVB(cast_, VBOS.cast) };
+  let M = null;
+  if (CASTING) { M = shadowSetup(L_); shadowPass(M, lists.solid.concat(lists.cast)); for (const q of lists.solid) q.up = false; }
+  GL.viewport(0, glc.height - h, w, h); GL.enable(GL.SCISSOR_TEST); GL.scissor(0, glc.height - h, w, h);
+  GL.clearColor(FOGC[0] / 255, FOGC[1] / 255, FOGC[2] / 255, 1); GL.depthMask(true); GL.clear(GL.COLOR_BUFFER_BIT | GL.DEPTH_BUFFER_BIT);
+  /* небо */
+  for (let n = 1; n < 5; n++) GL.disableVertexAttribArray(n);
+  drawSky(L_, w, h, fog);
+  GL.activeTexture(GL.TEXTURE1); GL.bindTexture(GL.TEXTURE_2D, SHTEX); GL.activeTexture(GL.TEXTURE0);
+  for (let n = 0; n < 5; n++) GL.enableVertexAttribArray(n);
   GL.uniform4f(U.k, 2 * FOC / w, 2 * FOC / h, 1 - 2 * HOR / h, 0); GL.uniform3f(U.fog, FOGC[0] / 255, FOGC[1] / 255, FOGC[2] / 255);
   GL.uniform1f(U.fd, FOGD); GL.uniform1f(U.dark, .7 * nf); GL.uniform1f(U.headl, S.lights && !(S.br.hl && S.br.hr) && !mini ? 1 : 0); GL.uniform1f(U.add, 0); GL.uniform1f(U.cut, .01);
+  GL.uniform3f(U.amb, L_.amb[0], L_.amb[1], L_.amb[2]); GL.uniform3f(U.sunc, L_.sun[0], L_.sun[1], L_.sun[2]);
+  GL.uniform1f(U.shOn, M ? 1 : 0); GL.uniform1f(U.texel, 1.35 / (SHSIZE || 2048));
+  if (M) { GL.uniform3fv(U.lr, M.lr); GL.uniform3fv(U.lu, M.lu); GL.uniform3fv(U.ld, M.ld); GL.uniform3fv(U.org, M.org); GL.uniform2f(U.rd, SHR, SHD); } else GL.uniform2f(U.rd, SHR, SHD);
   GL.blendFunc(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA); GL.enable(GL.BLEND);
-  /* небо: горизонт світліший */
-  skyGrad(nf, fog, wet, h);
   GL.disable(GL.DEPTH_TEST);
   for (const z of [...ground_.keys()].sort((a, b) => a - b)) flush(ground_.get(z), WHITE);
   GL.enable(GL.DEPTH_TEST); GL.depthFunc(GL.LEQUAL);
   GL.disable(GL.BLEND); GL.uniform1f(U.cut, .5);
-  for (const [t, arr] of solid_) flush(arr, t);
+  for (const q of lists.solid) flush(q.arr, q.t, q.vb, q.up);
+  for (const q of lists.no) flush(q.arr, q.t, q.vb, true);
   GL.enable(GL.BLEND); GL.depthMask(false); GL.uniform1f(U.cut, .01);
   glass_.sort((a, b) => b.d - a.d); for (const q of glass_) flush(q.arr, q.t);
   GL.blendFunc(GL.SRC_ALPHA, GL.ONE); GL.uniform1f(U.add, 1);
@@ -1215,16 +1828,6 @@ function render(cx2, w, h, cam, foc, mini) {
   if (!mini && wet && sn !== 2 && !roof) { X.fillStyle = 'rgba(190,200,215,.1)'; X.fillRect(0, 0, w, h); X.strokeStyle = 'rgba(200,215,255,.5)'; X.lineWidth = 1; X.beginPath(); for (let i = 0; i < (S.wipers ? 30 : 110); i++) { const x = Math.random() * w, y = Math.random() * h; X.moveTo(x, y); X.lineTo(x - 4, y + 14); } X.stroke(); }
   if (!mini && S.wipers && S.view === 0) { const an = PI * (.15 + .7 * (.5 + .5 * Math.sin(S.time * 5))); X.strokeStyle = '#000'; X.lineWidth = 5; X.beginPath(); X.moveTo(w * .5, h); X.lineTo(w * .5 + Math.cos(PI + an) * h * .8, h + Math.sin(PI + an) * h * .8); X.stroke(); }
   if (!mini) screen5(w, h, roof);
-}
-/* градієнт неба й хмари */
-function skyGrad(nf, fog, wet, h) {
-  const arr = newBuf(), add = (b, v) => { b.room(10); b.a.set(v, b.n); b.n += 10; }, q = (y0, y1, c0, c1, a0, a1) => { const P = (x, y, c, a) => { const f = 500; add(arr, [x * f * (W2 / FOC), (HOR - y) / FOC * f, f, 0, 0, c[0] / 255, c[1] / 255, c[2] / 255, a, 1]); }; P(-1.2, y0, c0, a0); P(1.2, y0, c0, a0); P(1.2, y1, c1, a1); P(-1.2, y0, c0, a0); P(1.2, y1, c1, a1); P(-1.2, y1, c1, a1); };
-  const low = FOGC; q(HOR - h * .45, HOR + 2, low, low, 0, 1);
-  const base = S.season === 2 ? '#e4eaee' : S.season === 1 ? '#857b50' : '#6f8a64', gc_ = col(base);
-  GL.disable(GL.DEPTH_TEST); GL.uniform1f(U.fd, 1e6); flush(arr, WHITE); GL.uniform1f(U.fd, FOGD);
-  const far = newBuf(); const v = (x, y) => add(far, [x, y - CZ, 600, 0, 0, gc_[0] / 255, gc_[1] / 255, gc_[2] / 255, 1, 0]); const s = 600 * W2 / FOC * 1.2;
-  v(-s, 0); v(s, 0); v(s, -250); v(-s, 0); v(s, -250); v(-s, -250); flush(far, WHITE);
-  if (!fog) { const cloud = tex('cloud', 256, 96, () => { for (const [x, y, r] of [[60, 60, 32], [105, 45, 40], [155, 52, 38], [200, 64, 28], [128, 66, 34]]) circ(x, y, r, 'rgba(255,255,255,.92)'); }); const cl = newBuf(); for (let n = 0; n < 7; n++) { const a = angd(n * .9 + .3 + S.time * .002, Math.atan2(SIN, COS)); if (Math.abs(a) > 1.25) continue; const f = 500, x = Math.tan(a) * f, z = 90 + (n % 3) * 55, W_ = 90 + (n % 2) * 50, g_ = (wet ? .6 : 1) * (1 - nf * .8); for (const [dx, dz, u, vv] of [[0, 0, 0, 1], [1, 0, 1, 1], [1, 1, 1, 0], [0, 0, 0, 1], [1, 1, 1, 0], [0, 1, 0, 0]]) add(cl, [x + (dx - .5) * W_, z + dz * W_ * .36, f, u, vv, g_, g_, g_, .9, 1]); } GL.uniform1f(U.fd, 1e6); flush(cl, cloud); GL.uniform1f(U.fd, FOGD); }
 }
 function seasonGround() {
   const i0 = Math.round(CX / B), j0 = Math.round(CY / B);
@@ -1386,11 +1989,13 @@ function spawnJam(x, y) {
   for (let k = 0; k < 5; k++) mkCar([0, 1, 2, 3, 6][k], x, y + 22 - k * 7.5, 0, { cv: 4, jam: 1 });
   toast('🚗🚗🚗 Пробка через ДТП! Увімкни Q і обережно об’їдь ліворуч', 'bad');
 }
+const SKYSIT = { dawn: [10, 2, 0, '🌅 Світанок'], noon: [95, 0, 0, '☀️ Ясний день'], sunset: [220, 2, 0, '🌇 Захід сонця. Довгі тіні й тепле світло'], stars: [292, 5, 0, '🌙 Зоряна ніч. Увімкни фари (L)'], rainy: [75, 1, .8, '🌧 Дощ: увімкни двірники (V). У калюжах будуть бризки'] };
 const SITS = [
+  ['dawn', '🌅 Світанок'], ['noon', '☀️ Ясний день'], ['sunset', '🌇 Захід сонця'], ['stars', '🌙 Зоряна ніч і місяць'], ['rainy', '🌧 Дощ, хмари й калюжі'], ['dirt', '🟤 Ґрунтовка: пил з-під коліс'],
   ['par', '🅿️ Екзамен: паралельна парковка'], ['bay', '🅿️ Екзамен: заднім ходом між авто'], ['round', '↻ Кругове перехрестя'], ['tram', '🚋 Трамвай і зупинка'],
   ['works', '🚧 Дорожні роботи'], ['sbus', '🚌 Шкільний автобус'], ['bikes', '🚲 Велосипедист і самокат'], ['jam', '🚗 Пробка і аварія'],
   ['police', '👮 Поліція: документи'], ['tunnel', '🚇 Тунель'], ['bridge', '🌉 Міст'], ['sto', '🔧 СТО (ремонт)'], ['gas', '⛽ АЗС'],
-  ['mall', '🛍 ТЦ: велика парковка'], ['normal', '🏢 Житлові квартали (6 і 9 поверхів)'], ['door', '🚪 Несподіванка: дверцята'], ['brake', '🛑 Різке гальмування попереду'],
+  ['mall0', '🛍 ТРЦ «Лазур»: тісні місця'], ['mall1', '🏛 Пасаж «Сонячний»: коса'], ['mall2', '🌃 ТРЦ «Квант»: колони'], ['mall3', '🌳 Екомол «Каштан»: паралельна'], ['normal', '🏢 Житлові квартали (6 і 9 поверхів)'], ['door', '🚪 Несподіванка: дверцята'], ['brake', '🛑 Різке гальмування попереду'],
   ['center', '🏙 Центр'], ['private', '🏡 Приватний сектор'], ['industry', '🏭 Промзона'], ['water', '🌊 Набережна']
 ];
 function goSit(id) {
@@ -1408,7 +2013,9 @@ function goSit(id) {
   else if (id === 'police') at(quiet, (cx, cy) => { north(cx, cy + 15); const x = cx + RW + .8, y = cy + 62; S.pol = { x, y, done: false, car: { ty: 7, w: 1.85, l: 4.6, col: [235, 235, 240], x: x + 1.8, y: y + 7, h: 0, brake: false, dmg: 0 } }; toast('👮 Інспектор показує жезлом: зупинись біля нього!', 'bad'); });
   else if (id === 'tunnel') at((i, j) => hs(i, j, 22) > .93 && !railB(i, j - 1) && !railB(i, j) && !tunB(i - 1, j - 1) && !(hs(i, j - 1, 50) > .9), (cx, cy) => north(cx, cy - 24));
   else if (id === 'bridge') at((i, j) => isWater(i - 1, j) && isWater(i, j) && clean(i, j) && clean(i, j - 1), (cx, cy) => north(cx, cy - 24));
-  else if (id === 'mall') at((i, j) => isMall(i, j), (cx, cy, i, j) => goMall(i, j));
+  else if (SKYSIT[id]) at((i, j) => dist_(i, j) === 'private' && quiet(i, j) && clean(i, j) && !(hs(j, 0, 30) > .72) && !dirtSeg(false, i, j) && !dirtSeg(false, i - 1, j) && !dirtSeg(true, i, j), (cx, cy) => { const q = SKYSIT[id]; if (id === 'dawn') tp(cx + 20, cy - LN, PI / 2); else if (id === 'sunset') tp(cx + 100, cy + LN, -PI / 2); else north(cx, cy + 22); setTime(q[0], q[1]); S.wet = q[2]; toast(q[3]); });
+  else if (id === 'dirt') at((i, j) => dirtSeg(true, i, j), (cx, cy) => { north(cx, cy + SL + 3); setTime(70, 0); S.wet = 0; toast('🟤 Ґрунтовка: розженись і подивись у дзеркала або натисни F'); });
+  else if (id.startsWith('mall')) at((i, j) => isMall(i, j) && mallType(i, j) === +id[4], (cx, cy, i, j) => goMall(i, j));
   else if (id === 'door' || id === 'brake') at((i, j) => quiet(i, j) && quiet(i, j + 1) && !isMall(i, j) && !isWater(i, j), (cx, cy) => { north(cx, cy + 22); const n = S.tpN; setTimeout(() => { if (n === S.tpN && S.run) surprise(id); }, 1600); });
   else if (id === 'sto') at((i, j) => hasSTO(i, j) && quiet(i, j), (cx, cy) => { tp(cx - LN, cy + 100, PI); toast('СТО праворуч: заїдь на синій майданчик і заглуши двигун'); });
   else if (id === 'gas') at((i, j) => hs(i, j, 7) > .82 && quiet(i, j), (cx, cy) => { tp(cx - LN, cy + 60, PI); toast('АЗС праворуч: заїдь і заглуши двигун'); });
@@ -1545,8 +2152,9 @@ function upd5(dt, sp) {
 
 /* ---------- малювання v5: поверх сцени ---------- */
 function screen5(w, h, roof) {
+  splashOverlay(w, h);
   if (S.season && !roof) {
-    const snow = S.season === 2, n = snow ? 130 : 22;
+    const snow = S.season === 2, n = snow ? (raining() ? 150 : 0) : 22;
     while (flakes.length < n) flakes.push({ x: Math.random(), y: Math.random(), s: .5 + Math.random(), p: Math.random() * 7 });
     flakes.length = n; const mv = Math.abs(S.speed) / 200;
     for (const f of flakes) {
@@ -1599,7 +2207,7 @@ function loop(t) {
     document.querySelectorAll('[data-a]').forEach(b => b.classList.toggle('on', !!(b.dataset.a === 'engine' ? S.on : S[b.dataset.a])));
     if (fr % 20 === 0) stnTxt = nearStn() + nearSTO() + (broken().length ? ' · ⚠ ' + broken().map(k => BRN[k]).join(', ') : '');
     $('hint').textContent = (S.mode === 'manual' ? 'Механіка: Shift — зчеплення, 1–5 / 0 / R · ' : 'Автомат: ↑ вперед, ↓ гальмо/назад · ') + stnTxt;
-    $('wx').textContent = (night() > .5 ? '🌙 ' : '☀️ ') + ['', '🍂 ', '❄️ '][S.season] + (raining() ? (S.season === 2 ? '🌨 сніг (слизько)' : '🌧 дощ (слизько)') : foggy() ? '🌫 туман' : S.season === 2 ? 'ожеледь' : '');
+    $('wx').textContent = dayIcon() + ' ' + clockText() + ' ' + ['', '🍂 ', '❄️ '][S.season] + (raining() ? (S.season === 2 ? '🌨 сніг (слизько)' : '🌧 дощ (слизько)') : foggy() ? '🌫 туман' : S.season === 2 ? 'ожеледь' : '');
     if (AC) {
       osc.frequency.value = 30 + S.rpm / 22; gn.gain.value = S.on ? .05 + (keys.ArrowUp ? .05 : 0) : 0; S.o2.frequency.value = (30 + S.rpm / 22) / 2; hgn.gain.value = S.horn ? .045 : 0; S.h2.gain.value = S.horn ? .035 : 0;
       const am = cars.find(q => q.amb); sgn.gain.value = am ? Math.max(0, .05 * (1 - Math.hypot(am.x - S.x, am.y - S.y) / 220)) : 0; sosc.frequency.value = 800 + 300 * Math.sin(S.time * 6); ngn.gain.value = raining() && S.season !== 2 ? .07 : 0; if (raining() && S.season !== 2 && Math.random() < .12) tone(2500 + Math.random() * 2500, .02, 'sine', .015);
