@@ -8,7 +8,16 @@ Object.assign(S, { car: CARS[1], fuel: 50, high: false, dazzle: 0, nextAmb: 50, 
 Object.assign(S, { view: 0, dmg: 0, season: 0, revT: -99, nextAcc: 100, nextPol: 140, pol: null, lastFine: 0, lph: false, k0: null });
 const trams = [], birds = [], STAT = []; let TP = [];
 const TUN0 = 22, TUN1 = 98;
-const hs = (a, b, c = 0) => { const n = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453; return n - Math.floor(n); };
+/* ---------- v10: проспекти на 4 смуги ---------- */
+const RA = 10, LIN = 2.6, LOUT = 7.2, LDIV = 4.9;          /* напівширина проспекту, центри внутрішньої/зовнішньої смуг, лінія між смугами */
+const AVV = i => ((i % 4) + 4) % 4 === 2, AVH = j => ((j % 4) + 4) % 4 === 1;
+const rwV = i => AVV(i) ? RA : RW, rwH = j => AVH(j) ? RA : RW;
+const isAv = (ax, idx) => ax === 'v' ? AVV(idx) : AVH(idx);
+const armW = (i, j, ax) => ax === 'v' ? rwV(i) : rwH(j), crossW = (i, j, ax) => ax === 'v' ? rwH(j) : rwV(i);
+const slOf = (i, j, ax) => crossW(i, j, ax) > RW ? SL + 3 : SL;
+const FV = new Set([1, 7, 9, 22, 31, 50, 60, 80, 207]);   /* об'єкти біля звичайних вулиць, яких немає на проспектах */
+const hs0 = (a, b, c = 0) => { const n = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453; return n - Math.floor(n); };
+const hs = (a, b, c = 0) => c && (FV.has(c) && AVV(a) || c === 30 && b === 0 && AVH(a) || c === 208 && AVH(b)) ? 0 : hs0(a, b, c);
 const K = { 1: 130, 2: 75, 3: 52, 4: 39, 5: 31, R: 110 }, AC_ = { 1: 14, 2: 9, 3: 6, 4: 4.5, 5: 3.5, R: 6 };
 const angd = (a, b) => ((a - b + PI) % TAU + TAU) % TAU - PI;
 /* типи авто: w,l,b(верх кузова),t(верх кабіни),a,c(частка довжини кабіни),v(швидкість м/с) */
@@ -19,21 +28,21 @@ const COLS = [[190, 40, 40], [40, 100, 190], [230, 200, 50], [225, 225, 225], [5
 const BCOLS = [[200, 185, 150], [190, 130, 110], [160, 175, 195], [215, 215, 205], [150, 150, 160]];
 
 /* ---------- правила міста ---------- */
-function rule(i, j, ax) { if (hs(i, j, 10) > .93) return 'reg'; if (hs(i, j, 40) > .82) return 'round'; const k = ((i * 3 + j * 5) % 9 + 9) % 9; if (k < 3) return 'light'; if (k < 5) return ax === 'v' ? 'stop' : 'prio'; if (k === 5) return ax === 'h' ? 'stop' : 'prio'; if (k === 6) return ax === 'h' ? 'yield' : 'prio'; return 'equal'; }
+function rule(i, j, ax) { if (AVV(i) || AVH(j)) { if (AVV(i) && AVH(j)) return 'light'; if (hs0(i, j, 177) < .62) return 'light'; return ax === (AVV(i) ? 'v' : 'h') ? 'prio' : hs0(i, j, 178) < .55 ? 'stop' : 'yield'; } if (hs(i, j, 10) > .93) return 'reg'; if (hs(i, j, 40) > .82) return 'round'; const k = ((i * 3 + j * 5) % 9 + 9) % 9; if (k < 3) return 'light'; if (k < 5) return ax === 'v' ? 'stop' : 'prio'; if (k === 5) return ax === 'h' ? 'stop' : 'prio'; if (k === 6) return ax === 'h' ? 'yield' : 'prio'; return 'equal'; }
 const railB = (i, j) => hs(i, j, 9) > .93 || hs(i + 1, j, 9) > .93;
 const tunB = (i, j) => hs(i, j, 22) > .93 || hs(i + 1, j, 22) > .93;
 const dist_ = (i, j) => { const k = hs(Math.floor(i / 3), Math.floor(j / 3), 20); return k < .2 ? 'center' : k < .45 ? 'private' : k < .7 ? 'normal' : k < .85 ? 'industry' : 'water'; };
 const isWater = (i, j) => dist_(i, j) === 'water' && hs(i, j, 21) > .35 && !(hs(i, j, 1) > .6 || hs(i, j, 60) > .8 || hs(i + 1, j, 7) > .82 || hs(i + 1, j, 80) > .85);
-function segKind(x, y) { const i = Math.round(x / B), j = Math.floor(y / B), ry = y - j * B; if (Math.abs(x - i * B) >= RW) return null; if (hs(i, j, 22) > .93) return ry > TUN0 && ry < TUN1 ? 'tunnel' : null; if (ry <= RW + 2 || ry >= B - RW - 2) return null; return isWater(i - 1, j) && isWater(i, j) ? 'bridge' : null; }
+function segKind(x, y) { const i = Math.round(x / B), j = Math.floor(y / B), ry = y - j * B; if (Math.abs(x - i * B) >= rwV(i)) return null; if (hs(i, j, 22) > .93) return ry > TUN0 && ry < TUN1 ? 'tunnel' : null; if (ry <= rwH(j) + 2 || ry >= B - rwH(j + 1) - 2) return null; return isWater(i - 1, j) && isWater(i, j) ? 'bridge' : null; }
 const xoff = (i, j) => (((i * 7 + j * 3) % 50) + 50) % 50;
 function xingClosed(i, j) { const u = (S.time + xoff(i, j)) % 50; return u > 4 && u < 24; }
 function trainFront(i, j) { const u = (S.time + xoff(i, j)) % 50; return u >= 10 && u <= 23 ? (i - 1) * B + RW + (u - 10) * 22 : null; }
-function curLimit() { const bi = Math.floor(S.x / B), bj = Math.floor(S.y / B); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const i = bi + a, j = bj + b; if (hs(i, j, 8) > .88 && S.x > i * B - 20 && S.x < (i + 1) * B + 20 && S.y > j * B - 20 && S.y < (j + 1) * B + 20) return 20; } const wi = Math.round(S.x / B), wj = Math.floor(S.y / B), wy = S.y - wj * B; if (isMall(Math.floor(S.x / B), Math.floor(S.y / B)) && !onRoad(S.x, S.y)) return 20; if (hs(wi, wj, 50) > .9 && !(hs(wi, wj, 22) > .93) && Math.abs(S.x - wi * B) < RW && wy > 25 && wy < 95) return 30; if (segKind(S.x, S.y)) return 40; return 50; }
+function curLimit() { const bi = Math.floor(S.x / B), bj = Math.floor(S.y / B); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const i = bi + a, j = bj + b; if (hs(i, j, 8) > .88 && S.x > i * B - 20 && S.x < (i + 1) * B + 20 && S.y > j * B - 20 && S.y < (j + 1) * B + 20) return 20; } const wi = Math.round(S.x / B), wj = Math.floor(S.y / B), wy = S.y - wj * B; if (isMall(Math.floor(S.x / B), Math.floor(S.y / B)) && !onRoad(S.x, S.y)) return 20; if (hs(wi, wj, 50) > .9 && !(hs(wi, wj, 22) > .93) && Math.abs(S.x - wi * B) < RW && wy > 25 && wy < 95) return 30; if (segKind(S.x, S.y)) return 40; const hj = Math.round(S.y / B); if (AVV(wi) && Math.abs(S.x - wi * B) < RA && Math.abs(Math.cos(S.h)) > .6 || AVH(hj) && Math.abs(S.y - hj * B) < RA && Math.abs(Math.sin(S.h)) > .6) return 60; return 50; }
 function inStn(x, y) { const i = Math.round(x / B), j = Math.floor(y / B), rx = x - i * B, ry = y - j * B; return !(hs(i, j, 22) > .93) && rx < -RW - .5 && rx > -RW - 8 && ry >= 25 && ry <= 38 && hs(i, j, 7) > .82; }
 function lightSt(i, j, ax) { const p = (S.time + (((i * 5 + j * 3) % 24) + 24) % 24) % 24; return ax === 'v' ? (p < 10 ? 'g' : p < 12 ? 'y' : 'r') : (p < 12 ? 'r' : p < 22 ? 'g' : 'y'); }
-function laneOf(ax, dir, idx) { return ax === 'v' ? idx * B + (dir > 0 ? LN : -LN) : idx * B + (dir > 0 ? -LN : LN); }
+function laneOf(ax, dir, idx, ln = 1) { const o = isAv(ax, idx) ? (ln ? LOUT : LIN) : LN; return ax === 'v' ? idx * B + (dir > 0 ? o : -o) : idx * B + (dir > 0 ? -o : o); }
 function inBay(x, y) { const i = Math.round(x / B), j = Math.floor(y / B), rx = x - i * B, ry = y - j * B; if (rx > RW + .5 && rx < RW + 6.5 && ry >= 25 && ry <= 38 && hs(i, j, 1) > .6 && !(hs(i, j, 22) > .93)) return i + ',' + j; return null; }
-const onRoad = (x, y) => { const mx = ((x % B) + B) % B, my = ((y % B) + B) % B; return Math.min(mx, B - mx) < RW || Math.min(my, B - my) < RW; };
+const onRoad = (x, y) => { const i = Math.round(x / B), j = Math.round(y / B); return Math.abs(x - i * B) < rwV(i) || Math.abs(y - j * B) < rwH(j); };
 /* ---------- доба, погода, світло ---------- */
 const DAY = 360, SUNSET = 240;                 /* 240 с світлий день, 120 с ніч; 0 = схід сонця */
 const tod = () => (((S.time + (S.tod === undefined ? 42 : S.tod)) % DAY) + DAY) % DAY;
@@ -85,6 +94,10 @@ const QZ = {
   bus: { q: 'Що робити, коли автобус з дітьми зупинився з увімкненими аварійними вогнями?', o: ['Об’їхати на швидкості', 'Знизити швидкість, а за потреби зупинитись, щоб не наїхати на дітей', 'Просигналити'], a: 1, e: 'ПДР 18.9: біля транспорту зі знаком «Діти» з увімкненими вогнями знизь швидкість і за потреби зупинись.' },
   pol: { q: 'Інспектор показав жезлом зупинитись. Що робити?', o: ['Зупинитись і показати документи', 'Поїхати далі', 'Сперечатись'], a: 0, e: 'Вимога поліцейського обов’язкова: зупинись і надай документи (посвідчення, техпаспорт, страховку).' },
   tunnel: { q: 'Що обов’язково слід зробити, в’їжджаючи в тунель?', o: ['Увімкнути ближнє світло', 'Вимкнути фари', 'Збільшити швидкість'], a: 0, e: 'У тунелі потрібне ближнє світло, а обгін і зупинки заборонені.' },
+  lane: { q: 'Ви на дорозі з двома смугами в одному напрямку і хочете повернути праворуч. Що треба зробити?', o: ['Завчасно перестроїтися в крайню праву смугу з поворотником', 'Повертати з тієї смуги, де їдеш зараз', 'Зайняти ліву смугу, щоб повернути ширше'], a: 0, e: 'Перед поворотом треба завчасно зайняти відповідне крайнє положення: праворуч — з правої смуги, ліворуч — з лівої (ПДР 10.4).' },
+  solid: { q: 'Що означає подвійна суцільна лінія посередині проспекту (розмітка 1.3)?', o: ['Її можна перетинати, якщо немає зустрічних', 'Вона розділяє зустрічні потоки, перетинати її заборонено', 'Це межа смуги для громадського транспорту'], a: 1, e: 'Розмітка 1.3 розділяє транспортні потоки протилежних напрямків на дорогах з чотирма і більше смугами. Перетинати її заборонено.' },
+  avenue: { q: 'Якою смугою рухатися на дорозі з двома смугами в одному напрямку, коли права смуга вільна?', o: ['Лівою — там швидше', 'Якомога ближче до правого краю; ліва смуга — для обгону, об’їзду, лівого повороту чи розвороту', 'Будь-якою, без різниці'], a: 1, e: 'На дорогах із двома й більше смугами в одному напрямку треба триматися якомога ближче до правого краю, а ліву смугу займати для обгону, об’їзду або перед лівим поворотом чи розворотом.' },
+  jam: { q: 'Ви в заторі на багатосмуговій дорозі. Як правильно діяти?', o: ['Постійно перестроюватися туди, де рух швидший', 'Триматися своєї смуги, зберігати дистанцію, перестроюватися лише за потреби, з поворотником і не заважаючи іншим', 'Об’їхати затор узбіччям або тротуаром'], a: 1, e: 'У щільному потоці «шашки» лише створюють аварійні ситуації. Перестроюйся тільки за потреби, завчасно вмикай поворотник і не створюй перешкод.' },
   school: { q: 'Яка максимальна швидкість у зоні навчальних закладів (знак «Діти»)?', o: ['20 км/год', '30 км/год', '50 км/год'], a: 0, e: 'У зоні шкіл діє обмеження 20 км/год.' }
 };
 
@@ -179,14 +192,15 @@ function newCar(first) {
   for (let t = 0; t < 14; t++) {
     const ax = Math.random() < .5 ? 'v' : 'h', dir = Math.random() < .5 ? 1 : -1;
     const p = (ax === 'v' ? S.y : S.x) + (Math.random() < .5 ? -1 : 1) * ((first ? 40 : 140) + Math.random() * 120);
-    const idx = Math.round((ax === 'v' ? S.x : S.y) / B) + ((Math.random() * 5 | 0) - 2), m = ((p % B) + B) % B;
+    let idx = Math.round((ax === 'v' ? S.x : S.y) / B) + ((Math.random() * 5 | 0) - 2); const m = ((p % B) + B) % B;
+    if (Math.random() < .6) { const c0 = Math.round((ax === 'v' ? S.x : S.y) / B); for (let d = -2; d <= 2; d++) if (isAv(ax, c0 + d)) { idx = c0 + d; break; } }
     if (Math.min(m, B - m) < 30) continue;
-    const cyc = Math.random() < .07, L = laneOf(ax, dir, idx) + (cyc ? (ax === 'v' ? (dir > 0 ? 2.2 : -2.2) : (dir > 0 ? -2.2 : 2.2)) : 0), x = ax === 'v' ? L : p, y = ax === 'v' ? p : L;
+    const av = isAv(ax, idx), cyc = Math.random() < (av ? .03 : .07), ln = av && !cyc ? (Math.random() < .5 ? 0 : 1) : 1, L = laneOf(ax, dir, idx, ln) + (cyc ? (ax === 'v' ? (dir > 0 ? 2.2 : -2.2) : (dir > 0 ? -2.2 : 2.2)) : 0), x = ax === 'v' ? L : p, y = ax === 'v' ? p : L;
     if (Math.hypot(x - S.x, y - S.y) < 40) continue;
-    if (cars.some(o => Math.hypot(o.x - x, o.y - y) < 16)) continue;
+    if (cars.some(o => Math.hypot(o.x - x, o.y - y) < (av ? 11 : 16))) continue;
     const ty = cyc ? (Math.random() < .4 ? 11 : 10) : Math.random() < .06 ? 9 : TPICK[Math.random() * TPICK.length | 0], T = TY[ty];
     const nx = dir > 0 ? Math.ceil(p / B) : Math.floor(p / B);
-    cars.push({ ty, cyc: !!T.cyc, sbus: !!T.sbus, w: T.w, l: T.l, col: COLS[Math.random() * COLS.length | 0], cv: T.v + Math.random() * 2, x, y, h: ax === 'v' ? (dir > 0 ? 0 : PI) : (dir > 0 ? PI / 2 : -PI / 2), v: 0, axis: ax, dir, L, ni: ax === 'v' ? idx : nx, nj: ax === 'v' ? nx : idx, mode: 'lane', plan: pick(), go: false, wt: 0 });
+    cars.push({ ty, cyc: !!T.cyc, sbus: !!T.sbus, w: T.w, l: T.l, col: COLS[Math.random() * COLS.length | 0], cv: T.v + Math.random() * 2, x, y, h: ax === 'v' ? (dir > 0 ? 0 : PI) : (dir > 0 ? PI / 2 : -PI / 2), v: 0, axis: ax, dir, L, ni: ax === 'v' ? idx : nx, nj: ax === 'v' ? nx : idx, mode: 'lane', plan: pick(), go: false, wt: 0, ln, agg: !cyc && ty < 8 && Math.random() < (rushHour() ? .32 : .18), nosig: Math.random() < .25 });
     return;
   }
 }
@@ -195,8 +209,8 @@ function busy(i, j, me, left) {
   const cx = i * B, cy = j * B;
   for (const o of cars.concat([PL()])) {
     if (o === me) continue; const dx = o.x - cx, dy = o.y - cy, dc = Math.hypot(dx, dy);
-    if (dc < RW + 4 && (o.cr || o.v > .3 || o.mode === 'turn')) return true;
-    if (dc < 35 && o.v > 3 && (cx - o.x) * Math.sin(o.h) + (cy - o.y) * Math.cos(o.h) > 0) { const dh = Math.abs(angd(o.h, me.h)); if (dh > .8 && dh < 2.4) return true; if (left && dh >= 2.4) return true; }
+    if (dc < Math.max(rwV(i), rwH(j)) + 4 && (o.cr || o.v > .3 || o.mode === 'turn')) return true;
+    if (dc < 35 + o.v * 3.2 && o.v > 3 && (cx - o.x) * Math.sin(o.h) + (cy - o.y) * Math.cos(o.h) > 0) { const dh = Math.abs(angd(o.h, me.h)); if (dh > .8 && dh < 2.4) return true; if (left && dh >= 2.4) return true; }
   }
   return false;
 }
@@ -221,11 +235,11 @@ function roadAhead(d) {
 }
 function spawnAccident() {
   const r = roadAhead(170); if (!r) return false; const { ax, dir, idx, p } = r, L = laneOf(ax, dir, idx), nx = dir > 0 ? Math.ceil(p / B) : Math.floor(p / B);
-  const mk = (q, ty) => { const pp = p + dir * q, x = ax === 'v' ? L : pp, y = ax === 'v' ? pp : L; return { ty, w: TY[ty].w, l: TY[ty].l, col: COLS[Math.random() * 8 | 0], cv: 0, x, y, h: (ax === 'v' ? (dir > 0 ? 0 : PI) : (dir > 0 ? PI / 2 : -PI / 2)) + (Math.random() - .5) * .7, v: 0, axis: ax, dir, L, ni: ax === 'v' ? idx : nx, nj: ax === 'v' ? nx : idx, mode: 'lane', plan: 's', go: false, wt: 0, cr: true, crt: 60 }; };
+  const mk = (q, ty) => { const pp = p + dir * q, x = ax === 'v' ? L : pp, y = ax === 'v' ? pp : L; return { ty, w: TY[ty].w, l: TY[ty].l, col: COLS[Math.random() * 8 | 0], cv: 0, x, y, h: (ax === 'v' ? (dir > 0 ? 0 : PI) : (dir > 0 ? PI / 2 : -PI / 2)) + (Math.random() - .5) * .7, v: 0, axis: ax, dir, L, ni: ax === 'v' ? idx : nx, nj: ax === 'v' ? nx : idx, mode: 'lane', plan: 's', go: false, wt: 0, cr: true, crt: 60, ln: 1 }; };
   cars.push(mk(0, 0), mk(6, 2)); toast('🚧 ДТП попереду! Об’їдь із лівим поворотником (Q)', 'bad'); return true;
 }
 function spawnPol() {
-  const r = roadAhead(95); if (!r) return false; const { ax, dir, idx, p } = r, off = RW + .8;
+  const r = roadAhead(95); if (!r) return false; const { ax, dir, idx, p } = r, off = (isAv(ax, idx) ? RA : RW) + .8;
   const x = ax === 'v' ? idx * B + dir * off : p, y = ax === 'v' ? p : idx * B - dir * off, h = ax === 'v' ? (dir > 0 ? 0 : PI) : (dir > 0 ? PI / 2 : -PI / 2);
   S.pol = { x, y, done: false, car: { ty: 7, w: 1.85, l: 4.6, col: [235, 235, 240], x: ax === 'v' ? x - dir * 1.8 : x - dir * 6, y: ax === 'v' ? y - dir * 6 : y + dir * 1.8, h, brake: false, dmg: 0 } };
   toast('👮 Поліцейський вимагає зупинитись жезлом!', 'bad'); return true;
@@ -287,17 +301,17 @@ function spawnPed() {
   const ci = Math.round(S.x / B), cj = Math.round(S.y / B), i = ci + ((Math.random() * 5 | 0) - 2), j = cj + ((Math.random() * 5 | 0) - 2), q = Math.random() * 4 | 0;
   const hd = q * PI / 2, dx = Math.sin(hd), dy = Math.cos(hd), rx = Math.cos(hd), ry = -Math.sin(hd), ax = Math.abs(dx) > .5 ? 'h' : 'v', rl = rule(i, j, ax);
   if ((rl === 'light' || rl === 'reg') && lightSt(i, j, ax) !== 'r') return;
-  const a = RW + 3.75, px = i * B - dx * a, py = j * B - dy * a, sd = Math.random() < .5 ? 1 : -1, r = Math.random(), kind = r < .2 ? 1 : r < .3 ? 2 : r < .4 ? 4 : 0;
+  const a = crossW(i, j, ax) + 3.75, aw = armW(i, j, ax) + 1.3, px = i * B - dx * a, py = j * B - dy * a, sd = Math.random() < .5 ? 1 : -1, r = Math.random(), kind = r < .2 ? 1 : r < .3 ? 2 : r < .4 ? 4 : 0;
   if (Math.hypot(px - S.x, py - S.y) > 130) return;
-  peds.push({ x: px + rx * 8.3 * sd, y: py + ry * 8.3 * sd, tx: px - rx * 8.3 * sd, ty: py - ry * 8.3 * sd, k: kind, sp: [1.3, 1.9, .9, 3.5, 1][kind], col: ['#c0392b', '#2980b9', '#27ae60', '#f1c40f', '#8e44ad', '#ecf0f1'][Math.random() * 6 | 0], ph: Math.random() * 6, cw: true });
+  peds.push({ x: px + rx * aw * sd, y: py + ry * aw * sd, tx: px - rx * aw * sd, ty: py - ry * aw * sd, k: kind, sp: [1.3, 1.9, .9, 3.5, 1][kind], col: ['#c0392b', '#2980b9', '#27ae60', '#f1c40f', '#8e44ad', '#ecf0f1'][Math.random() * 6 | 0], ph: Math.random() * 6, cw: true });
 }
 function jay(dog) {
   const i = Math.round(S.x / B), j = Math.round(S.y / B), dxz = Math.abs(S.x - i * B), dyz = Math.abs(S.y - j * B);
-  if (dxz < RW === dyz < RW) return;
+  const wv = rwV(i), wh = rwH(j); if (dxz < wv === dyz < wh) return;
   const f = 30 + Math.random() * 30, px = S.x + Math.sin(S.h) * f, py = S.y + Math.cos(S.h) * f, sd = Math.random() < .5 ? 1 : -1, kid = false;
   let p;
-  if (dxz < RW) { const m = ((py % B) + B) % B; if (Math.min(m, B - m) < RW + 6) return; p = { x: i * B + sd * (RW + 1), y: py, tx: i * B - sd * (RW + 1), ty: py }; }
-  else { const m = ((px % B) + B) % B; if (Math.min(m, B - m) < RW + 6) return; p = { x: px, y: j * B + sd * (RW + 1), tx: px, ty: j * B - sd * (RW + 1) }; }
+  if (dxz < wv) { const m = ((py % B) + B) % B; if (Math.min(m, B - m) < RA + 8) return; p = { x: i * B + sd * (wv + 1), y: py, tx: i * B - sd * (wv + 1), ty: py }; }
+  else { const m = ((px % B) + B) % B; if (Math.min(m, B - m) < RA + 8) return; p = { x: px, y: j * B + sd * (wh + 1), tx: px, ty: j * B - sd * (wh + 1) }; }
   Object.assign(p, dog ? { k: 3, sp: 3.5, col: '#8a5a2b', ph: 0, cw: false } : { k: kid ? 1 : 0, sp: kid ? 3.2 : 1.9, col: kid ? '#ff5fa0' : '#2c3e50', ph: 0, cw: false }); peds.push(p); toast(dog ? '🐕 Собака вибігла на дорогу!' : '⚠ Пішохід вибіг на дорогу!', 'bad');
 }
 function spawnAmb() {
@@ -327,7 +341,7 @@ function extra(dt, sp) {
   }
   const ci = Math.round(S.x / B), cj = Math.round(S.y / B);
   for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (let q = 0; q < 4; q++) if (hs(i, j, 11 + q) > .85) {
-    const hd = q * PI / 2, dx = Math.sin(hd), dy = Math.cos(hd), px = i * B - dx * (SL + 55) + Math.cos(hd) * (RW + 1.5), py = j * B - dy * (SL + 55) - Math.sin(hd) * (RW + 1.5);
+    const hd = q * PI / 2, dx = Math.sin(hd), dy = Math.cos(hd), aw = armW(i, j, Math.abs(dx) > .5 ? 'h' : 'v') + 1.5, px = i * B - dx * (SL + 55) + Math.cos(hd) * aw, py = j * B - dy * (SL + 55) - Math.sin(hd) * aw;
     if (Math.hypot(px - S.x, py - S.y) < 8 && fx * dx + fy * dy > .7 && sp > curLimit() + 8 && can('cam', 8)) { S.dazzle = .8; fine(15, 'Камера зафіксувала перевищення швидкості!'); }
   }
   if (S.time > S.nextAmb && sp > 5 && onRoad(S.x, S.y)) S.nextAmb = spawnAmb() ? S.time + 80 + Math.random() * 40 : S.time + 3;
@@ -339,13 +353,82 @@ function extra(dt, sp) {
   }
   if (S.high && night() > .4) for (const c of cars) { if (c.amb) continue; const dx = c.x - S.x, dy = c.y - S.y, f = dx * fx + dy * fy, r = dx * Math.cos(S.h) - dy * Math.sin(S.h); if (f > 5 && f < 80 && Math.abs(r) < 10 && Math.abs(angd(c.h, S.h)) > 2.5 && can('dz', 8)) { S.dazzle = .7; fine(3, 'Дальнє світло засліплює зустрічних! Перемкни на ближнє (K)'); } }
 }
+/* ---------- v10: смуги, перестроювання, затори ---------- */
+function laneFree(c, veh, tL) {
+  const along = c.axis === 'v' ? c.y : c.x;
+  for (const o of veh) {
+    if (o === c || o.ped) continue; const ol = c.axis === 'v' ? o.x : o.y; if (Math.abs(ol - tL) > 2.6 && !(o.tL !== undefined && o.axis === c.axis && Math.abs(o.tL - tL) < 1)) continue;
+    const f = ((c.axis === 'v' ? o.y : o.x) - along) * c.dir, ag = c.agg && !o.player, back = ag ? -5.5 : -9 - Math.max(0, (o.v || 0) - c.v) * 1.6, fwd = (ag ? 6.5 : 11) + Math.max(0, c.v - (o.v || 0)) * 1.3;
+    if (f > back && f < fwd) return false;
+  }
+  return true;
+}
+function laneAI(c, dt, veh, lead, lf, rd) {
+  const lat = c.axis === 'v' ? c.x : c.y, dist = c.axis === 'v' ? (c.nj * B - c.y) * c.dir : (c.ni * B - c.x) * c.dir, ds = dist - slOf(c.ni, c.nj, c.axis);
+  if (c.ln === undefined) c.ln = Math.abs(lat - rd * B) > LDIV ? 1 : 0;
+  if (c.tL === undefined && c.v > .3) {
+    let want = c.ln;
+    if (c.plan === 'r' && ds < 90) want = 1; else if (c.plan === 'l' && ds < 90) want = 0;
+    else if (lead && !lead.ped && lf < 24 && (lead.v || 0) < (c.cv + 4) * .7) want = 1 - c.ln;       /* об'їзд повільного */
+    else if (!c.agg && c.ln === 0 && !lead && Math.random() < dt * .06) want = 1;                     /* повертається праворуч */
+    else if (c.agg && ds > 25 && Math.random() < dt * .3) want = 1 - c.ln;                            /* «шашки» */
+    const solid = ds < 22 && ds > -3;
+    if (c.plan !== 's' && want !== c.ln && (c.plan === 'r' ? 1 : 0) === want && (solid && !c.agg || ds < 5)) { c.plan = 's'; want = c.ln; }   /* не встиг зайняти потрібну смугу — їде прямо */
+    if (want !== c.ln && (!solid || c.agg && Math.random() < dt * 1.5) && (c.lcT || 0) < S.time) {
+      const tL = laneOf(c.axis, c.dir, rd, want);
+      if (laneFree(c, veh, tL)) { c.tL = tL; c.tln = want; c.lcT = S.time + (c.agg ? 1.2 : 4); c.sig = c.agg && c.nosig ? null : (want ? 'R' : 'L'); if (c.agg && Math.hypot(c.x - S.x, c.y - S.y) < 25 && can('cut', 25)) toast('⚠ Лихач перестроюється без попередження — тримай дистанцію!', 'bad'); }
+      else if (c.plan !== 's' && ds < 6) c.plan = 's';                                                 /* не встиг — їде прямо */
+    }
+  }
+  if (c.tL !== undefined) {
+    const d = c.tL - lat, rate = (c.agg ? 3.3 : 2.1) * Math.min(1, .35 + c.v / 6), mv = Math.sign(d) * Math.min(Math.abs(d), rate * dt);
+    if (c.v > .2) { if (c.axis === 'v') c.x += mv; else c.y += mv; }
+    const h0 = c.axis === 'v' ? (c.dir > 0 ? 0 : PI) : (c.dir > 0 ? PI / 2 : -PI / 2), rs = (c.axis === 'v' ? 1 : -1) * Math.sign(d) * c.dir;
+    c.h = h0 + rs * Math.min(.28, Math.atan2(rate, Math.max(2.5, c.v)));
+    if (Math.abs(d) < .02) { c.L = c.tL; c.ln = c.tln; c.tL = undefined; c.h = h0; c.sig = null; }
+  }
+}
+const rushHour = () => { const u = tod(); return u > 40 && u < 90 || u > 195 && u < 235; };
+function jamV(c) { const a = c.axis === 'v' ? c.y : c.x; return Math.max(0, 1.2 + 3.6 * Math.sin(S.time * .5 + a * .06 * c.dir)); }
+function avLane() {
+  const i = Math.round(S.x / B), j = Math.round(S.y / B), dx = S.x - i * B, dy = S.y - j * B;
+  if (AVV(i) && Math.abs(dx) < RA && Math.abs(dy) > rwH(j) && Math.abs(Math.cos(S.h)) > .8) { const dir = Math.sign(Math.cos(S.h)), nj = dir > 0 ? (dy < 0 ? j : j + 1) : (dy > 0 ? j : j - 1); return { ax: 'v', idx: i, dir, lat: dx, side: Math.sign(dx) * dir, ln: Math.abs(dx) > LDIV ? 1 : 0, ahead: (nj * B - S.y) * dir, sl: slOf(i, nj, 'v') }; }
+  if (AVH(j) && Math.abs(dy) < RA && Math.abs(dx) > rwV(i) && Math.abs(Math.sin(S.h)) > .8) { const dir = Math.sign(Math.sin(S.h)), ni = dir > 0 ? (dx < 0 ? i : i + 1) : (dx > 0 ? i : i - 1); return { ax: 'h', idx: j, dir, lat: dy, side: -Math.sign(dy) * dir, ln: Math.abs(dy) > LDIV ? 1 : 0, ahead: (ni * B - S.x) * dir, sl: slOf(ni, j, 'h') }; }
+  return null;
+}
+function carCap() { if (EX) return 0; if (S.jam) return 38; const i = Math.round(S.x / B), j = Math.round(S.y / B); let near = false; for (let d = -1; d <= 1; d++) { if (AVV(i + d) && Math.abs(S.x - (i + d) * B) < 75) near = true; if (AVH(j + d) && Math.abs(S.y - (j + d) * B) < 75) near = true; } return near ? (rushHour() ? 34 : 25) : 15; }
+function startJam(a, quiet_) {
+  S.jam = { ax: a.ax, idx: a.idx, dir: a.dir, until: S.time + 55 + Math.random() * 45 };
+  const along = a.ax === 'v' ? S.y : S.x, hd = a.ax === 'v' ? (a.dir > 0 ? 0 : PI) : (a.dir > 0 ? PI / 2 : -PI / 2);
+  const crash = Math.random() < .35; let n = 0;
+  for (const ln of [0, 1]) for (let f = -70; f < 165; f += 6.6 + Math.random() * 2.2) {
+    if (Math.abs(f) < 9) continue; const pp = along + a.dir * f, m = ((pp % B) + B) % B; if (Math.min(m, B - m) < 24) continue;
+    const L = laneOf(a.ax, a.dir, a.idx, ln), x = a.ax === 'v' ? L : pp, y = a.ax === 'v' ? pp : L;
+    if (cars.some(o => Math.hypot(o.x - x, o.y - y) < 5.5) || cars.length > 38) continue;
+    const ty = TPICK[Math.random() * TPICK.length | 0], c = mkCar(ty, x, y, hd, { col: rnd_(COLS), cv: TY[ty].v + Math.random() * 2, ln, plan: pick(), agg: Math.random() < .3, nosig: Math.random() < .3 }); c.v = 1; n++;
+  }
+  if (crash) { const pp = along + a.dir * 175, L = laneOf(a.ax, a.dir, a.idx, 1), m = ((pp % B) + B) % B; if (Math.min(m, B - m) > 24) { const x = a.ax === 'v' ? L : pp, y = a.ax === 'v' ? pp : L; mkCar(0, x, y, hd + .4, { cr: true, crt: 70, ln: 1 }); mkCar(2, a.ax === 'v' ? x : x + a.dir * 6, a.ax === 'v' ? y + a.dir * 6 : y, hd - .5, { cr: true, crt: 70, ln: 1 }); } }
+  if (!quiet_) { toast(crash ? '🚗🚗🚗 Затор: попереду ДТП у правій смузі! Тримай дистанцію' : '🚗🚗🚗 Затор на проспекті! Тримай дистанцію, не «шашкуй»', 'bad'); showQuiz('jam'); }
+}
+function jamStep(dt) {
+  if (EX) return;
+  const r = rushHour(); if (r !== S.rushOn) { S.rushOn = r; if (r && S.time > 5) toast('🚦 Година пік! На проспектах щільний рух і затори'); }
+  if (S.jam && S.time > S.jam.until) { const a = avLane(); if (a && a.ax === S.jam.ax && a.idx === S.jam.idx) toast('🟢 Затор розсмоктався — рух відновлюється', 'ok'); S.jam = null; S.nextJam = S.time + (r ? 60 : 110) + Math.random() * 90; }
+  if (S.jam) {
+    const ax = S.jam.ax, idx = S.jam.idx;
+    if (Math.abs((ax === 'v' ? S.x : S.y) - idx * B) > 260) S.jam = null;
+    else if (Math.random() < dt * .7) { const c = rnd_(cars.filter(c => c.v < 1 && !c.cr && Math.hypot(c.x - S.x, c.y - S.y) < 70) || []); if (c) honk(c.x, c.y); }
+  }
+  if (!S.jam && S.time > (S.nextJam || 50)) { const a = avLane(); if (a && a.side > 0 && Math.abs(S.speed) > 10) startJam(a); else S.nextJam = S.time + 4; }
+}
 function startTurn(c) {
   const cx = c.ni * B, cy = c.nj * B, nh = c.plan === 's' ? c.h : c.h + (c.plan === 'r' ? PI / 2 : -PI / 2);
   const ax = Math.abs(Math.sin(nh)) > .5 ? 'h' : 'v', dir = ax === 'h' ? Math.sign(Math.sin(nh)) : Math.sign(Math.cos(nh));
   const off = c.cyc ? (ax === 'v' ? (dir > 0 ? 2.2 : -2.2) : (dir > 0 ? -2.2 : 2.2)) : 0;
-  const L2 = (c.amb ? (ax === 'v' ? c.ni : c.nj) * B : laneOf(ax, dir, ax === 'v' ? c.ni : c.nj)) + off;
-  const P0 = [c.x, c.y], P2 = ax === 'v' ? [L2, cy + dir * RW] : [cx + dir * RW, L2];
-  let P1 = [(P0[0] + P2[0]) / 2, (P0[1] + P2[1]) / 2]; if (c.plan !== 's') P1 = c.axis === 'v' ? [c.L, L2] : [L2, c.L];
+  const ni2 = ax === 'v' ? c.ni : c.nj, av1 = isAv(c.axis, c.axis === 'v' ? c.ni : c.nj), ln2 = !isAv(ax, ni2) || c.cyc ? 1 : c.plan === 'r' ? 1 : c.plan === 'l' ? 0 : av1 && c.ln !== undefined ? c.ln : (Math.random() < .5 ? 0 : 1);
+  const L2 = (c.amb ? ni2 * B : laneOf(ax, dir, ni2, ln2)) + off; c.tL = undefined; c.sig = null; c.nln = ln2;
+  const P0 = [c.x, c.y], P2 = ax === 'v' ? [L2, cy + dir * rwH(c.nj)] : [cx + dir * rwV(c.ni), L2];
+  let P1 = [(P0[0] + P2[0]) / 2, (P0[1] + P2[1]) / 2]; if (c.plan !== 's') P1 = c.axis === 'v' ? [c.x, L2] : [L2, c.y];
   const pts = [];
   if (rule(c.ni, c.nj, c.axis) === 'round' && !c.amb) {
     const an = p => Math.atan2(p[0] - cx, p[1] - cy), a0 = an(P0), a1 = an(P2), da = ((a0 - a1) % TAU + TAU) % TAU, n = Math.max(1, Math.ceil(da / .3));
@@ -356,33 +439,38 @@ function startTurn(c) {
 }
 function aiStep(c, dt, veh) {
   if (c.cr) { c.crt -= dt; if (Math.random() < dt * 8) parts.push({ x: c.x, y: c.y, z: 1, vx: 0, vy: 0, vz: 1.3, l: 2, m: 2.5, s: false }); return; }
-  let vt = c.cv, stop = false, blockP = false;
+  const road = c.axis === 'v' ? c.ni : c.nj, onAv = c.mode === 'lane' && isAv(c.axis, road);
+  let vt = c.cv + (onAv && !c.cyc && !c.jam && !c.sbus && !c.amb && !(c.panic !== undefined) ? 4 : 0) + (c.agg && !c.jam ? 3.5 : 0), stop = false, blockP = false;
+  if (S.jam && c.mode === 'lane' && !c.amb && c.axis === S.jam.ax && road === S.jam.idx && c.dir === S.jam.dir) vt = Math.min(vt, jamV(c));
   if (c.panic !== undefined) { if (c.panic > 0) c.panic -= dt; else if (c.stopFor > 0) { if (!c.warned) { c.warned = 1; toast('🛑 Авто попереду різко гальмує!', 'bad'); noise(.5, 1500, .14); } c.stopFor -= dt; c.v = Math.max(0, c.v - 7.5 * dt); c.brake = true; if (c.axis === 'v') c.y += c.dir * c.v * dt; else c.x += c.dir * c.v * dt; return; } else delete c.panic; } c.stk = c.v < .3 ? (c.stk || 0) + dt : 0;
   const fx = Math.sin(c.h), fy = Math.cos(c.h), rx = Math.cos(c.h), ry = -Math.sin(c.h);
-  for (const o of veh) { if (o === c) continue; const dx = o.x - c.x, dy = o.y - c.y, f = dx * fx + dy * fy, r = dx * rx + dy * ry; if (o.player && f > 0 && f < 12 && Math.abs(r) < 2.4) blockP = true; if (f > 0 && f < 35 && Math.abs(r) < 2.4) vt = Math.min(vt, Math.max(0, f - (c.l + o.l) / 2 - 3) * .9); }
-  if (blockP && c.v < .3) { c.hk = (c.hk || 0) + dt; if (c.hk > 3) { c.hk = -4; honk(c.x, c.y); } } else c.hk = 0;
+  let lead = null, lf = 99; const gap = c.agg ? 1.6 : 3;
+  for (const o of veh) { if (o === c) continue; const dx = o.x - c.x, dy = o.y - c.y, f = dx * fx + dy * fy, r = dx * rx + dy * ry; if (o.player && f > 0 && f < 12 && Math.abs(r) < 2.4) blockP = true; if (f > 0 && f < 35 + c.v * 1.3 && Math.abs(r) < 2.4) { const d = Math.max(0, f - (c.l + o.l) / 2 - gap); vt = Math.min(vt, d * .9, Math.sqrt(9 * d) + (o.v || 0) * .8); if (f < lf) { lf = f; lead = o; } } }
+  if ((blockP || c.agg && lead && !lead.ped) && c.v < .3) { c.hk = (c.hk || 0) + dt; if (c.hk > (c.agg ? 1.4 : 3)) { c.hk = c.agg ? -2 - Math.random() * 3 : -4; honk(c.x, c.y); } } else c.hk = 0;
+  if (onAv && !c.cyc && !c.amb && !c.sbus && !c.cr) laneAI(c, dt, veh, lead, lf, road);
   if (c.mode === 'lane') {
-    const dist = c.axis === 'v' ? (c.nj * B - c.y) * c.dir : (c.ni * B - c.x) * c.dir, ds = dist - (SL + c.l / 2 + .5), r = rule(c.ni, c.nj, c.axis);
+    const dist = c.axis === 'v' ? (c.nj * B - c.y) * c.dir : (c.ni * B - c.x) * c.dir, ds = dist - (slOf(c.ni, c.nj, c.axis) + c.l / 2 + .5), r = rule(c.ni, c.nj, c.axis);
+    c.bl = c.sig || (c.plan !== 's' && ds < 45 && !c.nosig ? (c.plan === 'l' ? 'L' : 'R') : null);
     if (c.plan !== 's') vt = Math.min(vt, 8);
     if (c.sbus && dist > 45) { if (c.bt === undefined) c.bt = 12 + Math.random() * 20; c.bt -= dt; if (c.bt < 0 && !(c.stp > 0)) c.stp = 10; if (c.stp > 0) { vt = 0; if (c.v < .3) { c.stp -= dt; if (!c.kids) { c.kids = 1; for (let q = 0; q < 3; q++) { const sx = c.x + rx * 2.2 + (Math.random() - .5) * 3 * fx, sy = c.y + ry * 2.2 + (Math.random() - .5) * 3 * fy; peds.push({ x: sx, y: sy, tx: sx + rx * 9, ty: sy + ry * 9, k: 1, sp: 1.8, col: ['#ff5fa0', '#3fd0ff', '#ffd83f'][q], ph: q, cw: false }); } } } if (c.stp <= 0) { c.bt = 30 + Math.random() * 30; c.kids = 0; c.stp = 0; } } }
     if (c.axis === 'v' && !c.amb) { const sg = c.dir > 0 ? c.nj - 1 : c.nj; if (hs(c.ni, sg, 9) > .93) { const dd = (sg * B + 60 - c.y) * c.dir; if (dd > 0 && dd < 70 && xingClosed(c.ni, sg)) vt = Math.min(vt, Math.sqrt(2 * 3.5 * Math.max(0, dd - 9))); } }
     if (ds > -3 && !c.amb) {
       if (r === 'round' && ds < 30) { vt = Math.min(vt, 8); if (busy(c.ni, c.nj, c, false) && c.wt < 8) { stop = true; if (c.v < .5) c.wt += dt; } }
       if (r === 'equal' && ds < 25) { vt = Math.min(vt, 7); if (approachers(c.ni, c.nj, c, true) && c.wt < 5) { stop = true; if (c.v < .5) c.wt += dt; } }
-      if (r === 'light' || r === 'reg') { const st = lightSt(c.ni, c.nj, c.axis); if (st === 'r' || (st === 'y' && ds > c.v * c.v / 8 + 2)) stop = true; }
+      if (r === 'light' || r === 'reg') { const st = lightSt(c.ni, c.nj, c.axis); if (st === 'r' || (st === 'y' && !c.agg && ds > c.v * c.v / 8 + 2)) stop = true; }
       if ((r === 'stop' || r === 'yield') && !c.go) { stop = true; if (ds < 1 && c.v < .4) { c.wt += dt; if (c.wt > (r === 'stop' ? 1 : .2) && !busy(c.ni, c.nj, c, c.plan === 'l')) { c.go = true; c.wt = 0; } } }
       if (c.plan === 'l' && ds < 3 && !c.go && r !== 'stop' && r !== 'yield' && busy(c.ni, c.nj, c, true)) stop = true;
       if (stop) vt = Math.min(vt, ds <= .3 ? 0 : Math.sqrt(2 * 3.5 * ds));
     }
-    c.v += Math.max(-6 * dt, Math.min(2.2 * dt, vt - c.v)); c.brake = vt < c.v - .3 || stop && c.v < 2;
+    c.v += Math.max(-(vt < c.v - 4 ? 9 : 6) * dt, Math.min((c.agg ? 3 : 2.2) * dt, vt - c.v)); c.brake = vt < c.v - .3 || stop && c.v < 2;
     if (c.axis === 'v') c.y += c.dir * c.v * dt; else c.x += c.dir * c.v * dt;
-    if (dist <= RW) startTurn(c);
+    if (dist <= crossW(c.ni, c.nj, c.axis)) startTurn(c);
   } else {
-    vt = Math.min(vt, c.rb ? 6 : c.plan === 's' ? c.cv : 6.5); c.v += Math.max(-6 * dt, Math.min(2.2 * dt, vt - c.v)); c.brake = false;
+    if (c.plan === 's') c.bl = null; vt = Math.min(vt, c.rb ? 6 : c.plan === 's' ? c.cv + (isAv(c.nax, c.nax === 'v' ? c.ni : c.nj) ? 4 : 0) : 6.5); c.v += Math.max(-6 * dt, Math.min(2.2 * dt, vt - c.v)); c.brake = false;
     c.s = Math.min(c.len, c.s + c.v * dt); let k = 1; while (k < c.cum.length - 1 && c.cum[k] < c.s) k++;
     const A = c.poly[k - 1], Bp = c.poly[k], f = (c.s - c.cum[k - 1]) / (c.cum[k] - c.cum[k - 1]);
     c.x = A[0] + (Bp[0] - A[0]) * f; c.y = A[1] + (Bp[1] - A[1]) * f; c.h = Math.atan2(Bp[0] - A[0], Bp[1] - A[1]);
-    if (c.s >= c.len) { const ci = c.ni, cj = c.nj; c.mode = 'lane'; c.axis = c.nax; c.dir = c.ndir; c.L = c.nL; c.h = c.nh; c.ni = c.axis === 'v' ? ci : ci + c.dir; c.nj = c.axis === 'v' ? cj + c.dir : cj; c.plan = c.amb ? 's' : pick(); c.go = false; c.wt = 0; }
+    if (c.s >= c.len) { const ci = c.ni, cj = c.nj; c.mode = 'lane'; c.axis = c.nax; c.dir = c.ndir; c.L = c.nL; c.h = c.nh; c.ln = c.nln; c.ni = c.axis === 'v' ? ci : ci + c.dir; c.nj = c.axis === 'v' ? cj + c.dir : cj; c.plan = c.amb ? 's' : pick(); c.go = false; c.wt = 0; }
   }
 }
 
@@ -417,23 +505,24 @@ function update(dt) {
   S.steer += (ts - S.steer) * Math.min(1, dt * (ts ? 3 : 5));
   S.ph0 = S.h; S.h += v / S.car.wb * Math.tan(S.steer * S.car.st * (1 - Math.min(.65, Math.abs(v) / 30)) * (slip() && sp > 35 ? .7 : 1)) * dt;
   S.px = S.x; S.py = S.y; S.x += Math.sin(S.h) * v * dt; S.y += Math.cos(S.h) * v * dt;
-  if (S.sL) S.lastL = S.time;
+  if (S.sL) S.lastL = S.time; if (S.sR) S.lastR = S.time;
   wallHit();
   // ШІ
-  while (!EX && cars.length < 15) newCar(cars.length < 12 && !S.started);
+  for (let n = 0, cap = carCap(); n < 8 && cars.length < cap; n++) newCar(cars.length < 12 && !S.started);
+  jamStep(dt);
   S.started = true;
   buildStatics();
   const veh = cars.concat([PL()], peds.filter(p => !p.hit).map(p => ({ x: p.x, y: p.y, l: .8, w: .6, ped: 1 })), STAT.filter(o => o.ob), TP);
   for (let i = cars.length - 1; i >= 0; i--) { const c = cars[i]; aiStep(c, dt, veh); if (c.crt < 0 || Math.hypot(c.x - S.x, c.y - S.y) > 340 || (c.stk > 25 && Math.hypot(c.x - S.x, c.y - S.y) > 60)) cars.splice(i, 1); }
   for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) { const a2 = cars[i], b2 = cars[j]; if (!a2.amb && !b2.amb && (!a2.cr || !b2.cr) && hit(a2, b2)) { crashCar(a2); crashCar(b2); burst((a2.x + b2.x) / 2, (a2.y + b2.y) / 2, 22); thud(); } }
-  const me = PL(), fx = Math.sin(S.h), fy = Math.cos(S.h), rx = Math.cos(S.h), ry = -Math.sin(S.h);
+  const me = PL(), fx = Math.sin(S.h), fy = Math.cos(S.h), rx = Math.cos(S.h), ry = -Math.sin(S.h), avNow = !!avLane();
   for (const c of cars) {
     if (hit(me, c) && can('crash', 1.2)) {
       const ex = c.x - S.x, ey = c.y - S.y; crashCar(c); burst((c.x + S.x) / 2, (c.y + S.y) / 2, 30); S.shake = 1; S.flash = 1; thud();
       S.speed = -S.speed * .3; S.x -= Math.sign(ex) * .8; S.y -= Math.sign(ey) * .8; fine(15, 'ДТП! Зіткнення з авто!'); hurt(12 + sp * .3); if (c.cyc) fine(30, TY[c.ty].sco ? 'Збито самокатника!' : 'Збито велосипедиста!');
     }
     const dx = c.x - S.x, dy = c.y - S.y, f = dx * fx + dy * fy, r = dx * rx + dy * ry;
-    if (!c.amb && c.pf > 0 && f <= 0 && Math.abs(angd(c.h, S.h)) < .6 && r > 2.5 && r < 7 && S.time - S.lastL < 9 && sp > 5 && can('ovt', 10)) { S.score += 5; $('score').textContent = 'Бали: ' + S.score; toast('Обгін виконано правильно! +5', 'ok'); showQuiz('over'); }
+    if (!c.amb && !avNow && c.pf > 0 && f <= 0 && Math.abs(angd(c.h, S.h)) < .6 && r > 2.5 && r < 7 && S.time - S.lastL < 9 && sp > 5 && can('ovt', 10)) { S.score += 5; $('score').textContent = 'Бали: ' + S.score; toast('Обгін виконано правильно! +5', 'ok'); showQuiz('over'); }
     if (c.amb) {
       if (f < 0 && f > -30) S.ambSp = Math.max(S.ambSp, sp);
       if (c.pf < 0 && f >= 0 && Math.abs(angd(c.h, S.h)) < .6) { if (S.ambSp > 30) fine(15, 'Не поступився швидкій допомозі!'); else { S.score += 10; $('score').textContent = 'Бали: ' + S.score; toast('Дякуємо, що дали дорогу! +10', 'ok'); showQuiz('amb'); } S.ambSp = 0; }
@@ -444,13 +533,32 @@ function update(dt) {
   rules(dt, sp); extra(dt, sp); extra2(dt, sp); upd5(dt, sp);
   if (S.sL || S.sR || S.haz) { if (S.blink < dt && AC) { } }
 }
+function avRules(dt, sp, inZ) {
+  const a = inZ ? null : avLane();
+  if (!a) { S.avLn = undefined; S.avSide = undefined; if (inZ || !onRoad(S.x, S.y)) S.avT = S.time; return; }
+  if (!done.av) { done.av = 1; toast('🛣 Проспект: по 2 смуги в кожен бік, до 60 км/год. Тримайся правої смуги, ліва — для обгону й лівого повороту'); setTimeout(() => showQuiz('avenue', true), 2500); }
+  const sg = Math.sign(a.lat) || 1;
+  if (S.avSide !== undefined && sg !== S.avSide && sp > 2 && a.ahead > a.sl - 1) { fine(10, 'Перетин подвійної суцільної лінії (розмітка 1.3)!', 'dbl', 6); showQuiz('solid'); }
+  S.avSide = sg;
+  if (a.side > 0) {
+    if (S.avLn !== undefined && a.ln !== S.avLn && S.time - S.avT > 2.5 && sp > 3) {
+      const sig = S.time - S.lastL < 4 || S.time - S.lastR < 4 || S.sL || S.sR;
+      if (a.ahead > a.sl - 2 && a.ahead < a.sl + 21) fine(5, 'Перестроювання через суцільну лінію перед перехрестям!', 'pl2', 5);
+      else if (!sig) fine(3, 'Перестроювання без поворотника!', 'pl', 6);
+    }
+    S.avLn = a.ln;
+    if (S.chk && S.time > S.chk) { if (a.ln === 0) fine(3, 'Після повороту праворуч треба їхати якомога ближче до правого краю!', 'rch', 10); S.chk = 0; }
+  }
+  if (S.chk && S.time > S.chk + 3) S.chk = 0;
+}
 function rules(dt, sp) {
   const i = Math.round(S.x / B), j = Math.round(S.y / B), cx = i * B, cy = j * B, dxz = Math.abs(S.x - cx), dyz = Math.abs(S.y - cy);
-  const inZ = dxz < RW && dyz < RW, dc = Math.hypot(S.x - cx, S.y - cy);
+  const inZ = dxz < rwV(i) && dyz < rwH(j), dc = Math.hypot(S.x - cx, S.y - cy);
   if (!inZ && dc < 32) S.minSp = Math.min(S.minSp, sp);
   if (inZ && !S.inZ) {
     const ax = Math.abs(S.py - cy) > Math.abs(S.px - cx) ? 'v' : 'h', rl = rule(i, j, ax);
-    S.ent = { i, j, h: S.h, sL: S.sL, sR: S.sR, rl };
+    const eav = ax === 'v' ? AVV(i) : AVH(j), elat = ax === 'v' ? Math.abs(S.px - cx) : Math.abs(S.py - cy);
+    S.ent = { i, j, h: S.h, sL: S.sL || S.time - S.lastL < 3, sR: S.sR || S.time - S.lastR < 3, rl, av: eav, ln: elat > LDIV ? 'out' : 'in' };
     if ((rl === 'light' || rl === 'reg') && lightSt(i, j, ax) === 'r' && sp > 5) fine(10, 'Проїзд на заборонений сигнал!');
     if (rl === 'round' && busy(i, j, PL(), false) && sp > 6) fine(10, 'Не дав дорогу на колі!');
     if (rl === 'equal' && approachers(i, j, PL(), true)) fine(10, 'Не дав дорогу транспорту справа!');
@@ -460,16 +568,20 @@ function rules(dt, sp) {
   if (!inZ && S.inZ && S.ent) {
     const dl = angd(S.h, S.ent.h);
     if (Math.abs(dl) > .7) { if (!(dl > 0 ? S.ent.sR : S.ent.sL)) fine(5, 'Поворот без поворотника!'); S.sL = S.sR = false; }
+    if (S.ent.av && Math.abs(dl) > .7 && Math.abs(dl) < 2.4) { if (dl > 0 && S.ent.ln === 'in') { fine(5, 'Поворот праворуч не з крайньої правої смуги!'); showQuiz('lane'); } else if (dl < 0 && S.ent.ln === 'out') { fine(5, 'Поворот ліворуч не з крайньої лівої смуги!'); showQuiz('lane'); } }
+    if (dl > .7 && dl < 2.4 && (Math.abs(Math.cos(S.h)) > .7 ? AVV(i) : AVH(j))) S.chk = S.time + 2.2;
+    S.avT = S.time;
     showQuiz(Math.abs(dl) > 2.4 ? 'uturn' : dl < -.7 ? 'left' : S.ent.rl);
     S.minSp = 99; S.ent = null;
   }
   S.inZ = inZ;
   if (!inZ && sp > 3) {
     let wrong = false;
-    if (dxz < RW) { if (Math.abs(Math.cos(S.h)) > .7) wrong = (S.x - cx) * Math.sign(Math.cos(S.h)) < -.2; }
-    else if (dyz < RW) { if (Math.abs(Math.sin(S.h)) > .7) wrong = (S.y - cy) * -Math.sign(Math.sin(S.h)) < -.2; }
+    if (dxz < rwV(i)) { if (Math.abs(Math.cos(S.h)) > .7) wrong = (S.x - cx) * Math.sign(Math.cos(S.h)) < -.2; }
+    else if (dyz < rwH(j)) { if (Math.abs(Math.sin(S.h)) > .7) wrong = (S.y - cy) * -Math.sign(Math.sin(S.h)) < -.2; }
     if (wrong && (!(S.sL || S.time - S.lastL < 6) || segKind(S.x, S.y))) { S.tLane += dt; if (S.tLane > 1.5) fine(5, 'Рух по зустрічній смузі!', 'ln', 6); } else S.tLane = 0;
   }
+  avRules(dt, sp, inZ);
   const pri = Math.round(S.x / B), prj = Math.floor(S.y / B), prx = S.x - pri * B, pry = S.y - prj * B, inPk = hs(pri, prj, 60) > .8 && prx > RW + .2 && prx < RW + 3.6 && pry > 66 && pry < 90;
   if (!onRoad(S.x, S.y) && !offOk(S.x, S.y) && sp > 3) fine(5, 'Рух по тротуару!', 'sw', 4);
   if (rule(i, j, 'v') === 'round' && dc < 3.6) { S.x = S.px; S.y = S.py; S.speed *= -.3; hurt(10); fine(10, 'Заїзд на острівець кола!', 'isl', 3); }
@@ -652,6 +764,8 @@ function sign(t, x, y, k) {
   else if (t === 'works') { tri(x, cy, r); txt('🚧', x, cy + r * .25, r * .8, '#000'); }
   else if (t === 'round') { circ(x, cy, r, '#1b5fd0'); txt('↻', x, cy, r * 1.4, '#fff'); }
   else if (t === 'bus' || t === 'tram') { X.fillStyle = '#1b5fd0'; X.fillRect(x - r, cy - r, r * 2, r * 2); txt(t === 'bus' ? '🚌' : '🚋', x, cy, r * 1.2, '#fff'); }
+  else if (t === 'lanes') { X.fillStyle = '#1b5fd0'; X.fillRect(x - r * 1.15, cy - r * 1.3, r * 2.3, r * 2.6); X.strokeStyle = '#fff'; X.lineWidth = r * .16; X.lineCap = 'round'; for (const e of [-1, 1]) { const bx = x + e * r * .5; X.beginPath(); X.moveTo(bx, cy + r * 1.05); X.lineTo(bx, cy - r * .7); X.moveTo(bx - r * .28, cy - r * .42); X.lineTo(bx, cy - r * .8); X.lineTo(bx + r * .28, cy - r * .42); X.moveTo(bx, cy + r * .1); X.lineTo(bx + e * r * .45, cy - r * .3); X.stroke(); } }
+  else if (t === 'yd' || t === 'yds') { X.fillStyle = '#d00'; X.beginPath(); X.moveTo(x - r * 1.1, cy - r * .85); X.lineTo(x + r * 1.1, cy - r * .85); X.lineTo(x, cy + r); X.fill(); X.fillStyle = '#fff'; X.beginPath(); X.moveTo(x - r * .6, cy - r * .5); X.lineTo(x + r * .6, cy - r * .5); X.lineTo(x, cy + r * .5); X.fill(); X.fillStyle = '#fff'; X.fillRect(x - r * .95, cy + r * 1.15, r * 1.9, r * .8); X.strokeStyle = '#000'; X.lineWidth = r * .06; X.strokeRect(x - r * .95, cy + r * 1.15, r * 1.9, r * .8); fitTxt(t === 'yds' ? 'STOP 150 м' : '150 м', x, cy + r * 1.57, r * .5, '#000', r * 1.75); }
   else if (t === 'station') { X.fillStyle = '#1b5fd0'; X.fillRect(x - r, cy - r, r * 2, r * 2); txt('⛽', x, cy, r * 1.2, '#fff'); }
 }
 function lightB(st, x, y, k) {
@@ -702,6 +816,7 @@ function carItems(c, mini) {
   };
   if (!(c.dmg > 40)) lc(-1, 1, true); if (!(c.dmg > 70)) lc(1, 1, true); lc(-1, -1, false); lc(1, -1, false);
   if (c.dmg > 20) box(c.x + s * c.l * .46, c.y + co * c.l * .46, c.h, c.w * .6, .5, .5, T.b + .03, [35, 35, 40]);
+  if (c.bl && !T.cyc && (S.time * 2.2 | 0) % 2) { const sx = c.bl === 'R' ? 1 : -1; for (const sy of [1, -1]) { const px = c.x + s * c.l / 2 * sy * .98 + co * sx * c.w * .47, py = c.y + co * c.l / 2 * sy * .98 - s * sx * c.w * .47; box(px, py, c.h, .22, .16, .5, .72, [255, 160, 20]); if (!mini && nightV > .2) lamp3(px, py, .62, .45, [255, 150, 20], .7); } }
 }
 
 /* ---------- спрайти ---------- */
@@ -984,7 +1099,7 @@ const MALLS = [
   { name: 'ТРЦ «КВАНТ»', bg: '#241a4a', park: 'cols', free: 26, tip: 'колони та вузькі проїзди', ground: '#26272d', line: '#f4d03f' },
   { name: 'ЕКОМОЛ «КАШТАН»', bg: '#2e5e30', park: 'parallel', free: 26, tip: 'тільки паралельна парковка', ground: '#59605a', line: '#e4efd8' }];
 function isMall(i, j) {
-  if (hs(i, j, 110) < .9) return false;
+  if (hs(i, j, 110) < .9 || AVV(i) || AVV(i + 1) || AVH(j) || AVH(j + 1)) return false;
   if (railB(i, j) || tunB(i, j) || isWater(i, j) || isWater(i - 1, j) || hs(i, j, 8) > .88) return false;
   return !(hs(i, j, 1) > .6 || hs(i, j, 60) > .8 || hs(i, j, 31) > .8 || hs(i + 1, j, 7) > .82 || hs(i + 1, j, 80) > .85 || hs(i + 1, j, 50) > .9);
 }
@@ -1274,7 +1389,7 @@ function solidAt(x, y) {
   const i = Math.floor(x / B), j = Math.floor(y / B), u = x - i * B, v = y - j * B;
   const ri = Math.round(x / B), ax = Math.abs(x - ri * B), ry = y - j * B;
   if (tunAt(ri, j) && ry > TUN0 - .6 && ry < TUN1 + .6 && ax > RW - .15 && ax < RW + 19) return 'tunnel';
-  if (isWater(ri - 1, j) && isWater(ri, j) && !tunAt(ri, j) && ry > RW + 2 && ry < B - RW - 2 && ax > RW + .25 && ax < RW + 6) return 'rail';
+  if (isWater(ri - 1, j) && isWater(ri, j) && !tunAt(ri, j) && ry > rwH(j) + 2 && ry < B - rwH(j + 1) - 2 && ax > rwV(ri) + .25 && ax < rwV(ri) + 6) return 'rail';
   if (hasSTO(ri, j) && x - ri * B > -RW - 13 && x - ri * B < -RW - 8.9 && ry > 65.5 && ry < 80.5) return 'wall';
   if (isMall(i, j)) return u > 8.5 && u < 111.5 && v > 69.5 && v < 112 ? 'wall' : null;
   const e = isWater(i, j) ? RW + 4.4 : RW + 12;
@@ -1296,7 +1411,7 @@ function wallHit() {
 /* ---------- несподіванки на дорозі ---------- */
 let SUR = [];
 function surprise(kind) {
-  const ax = Math.abs(Math.cos(S.h)) > .7 ? 'v' : 'h', dir = ax === 'v' ? Math.sign(Math.cos(S.h)) : Math.sign(Math.sin(S.h)), idx = Math.round((ax === 'v' ? S.x : S.y) / B), L = laneOf(ax, dir, idx), p = ax === 'v' ? S.y : S.x;
+  const ax = Math.abs(Math.cos(S.h)) > .7 ? 'v' : 'h', dir = ax === 'v' ? Math.sign(Math.cos(S.h)) : Math.sign(Math.sin(S.h)), idx = Math.round((ax === 'v' ? S.x : S.y) / B), L = laneOf(ax, dir, idx, isAv(ax, idx) && Math.abs((ax === 'v' ? S.x : S.y) - idx * B) < LDIV && kind !== 'door' ? 0 : 1), p = ax === 'v' ? S.y : S.x;
   if (Math.abs((ax === 'v' ? S.x : S.y) - L) > 3.2) return false;
   const at = (d, side) => { const q = p + dir * d, lat = L + (ax === 'v' ? dir : -dir) * side; return ax === 'v' ? [lat, q] : [q, lat]; };
   const hd = ax === 'v' ? (dir > 0 ? 0 : PI) : (dir > 0 ? PI / 2 : -PI / 2);
@@ -1344,8 +1459,8 @@ function world(mini, ci, cj) {
     else rect(x0 + 6.5, y0 + 6.5, x1 - 6.5, y1 - 6.5, sn === 2 ? '#eef3f6' : sn === 1 ? '#8f8238' : '#558f47', .004);
   }
   const rc = sn === 2 ? '#6b6f78' : raining() ? '#34373e' : '#4b4b50';
-  for (let i = ci - R; i <= ci + R; i++) rect(i * B - RW, CY - 380, i * B + RW, CY + 380, rc, .018);
-  for (let j = cj - R; j <= cj + R; j++) rect(CX - 380, j * B - RW, CX + 380, j * B + RW, rc, .018);
+  for (let i = ci - R; i <= ci + R; i++) rect(i * B - rwV(i), CY - 380, i * B + rwV(i), CY + 380, rc, .018);
+  for (let j = cj - R; j <= cj + R; j++) rect(CX - 380, j * B - rwH(j), CX + 380, j * B + rwH(j), rc, .018);
   /* будівлі */
   for (let i = ci - R; i < ci + R; i++) for (let j = cj - R; j < cj + R; j++) { const mx = (i + .5) * B, my = (j + .5) * B; if (Math.hypot(mx - CX, my - CY) < (mini ? 160 : 330)) blockB(i, j, mini); }
   for (let i = ci - 2; i <= ci + 2; i++) for (let j = cj - 2; j <= cj + 2; j++) if (tunAt(i, j) && Math.hypot(i * B - CX, j * B + 60 - CY) < (mini ? 150 : 260)) tunnelB(i, j);
@@ -1362,7 +1477,7 @@ function trees(ci, cj) {
     for (let t = 22; t < B - 18; t += 11) for (const e of [-1, 1]) {
       const n = Math.round((t - 22) / 11), q = (hs(i + e, j + t, 172) * 12) | 0;
       for (const vert of [true, false]) {
-        const x = vert ? cx + e * (RW + 4.2) : cx + t, y = vert ? cy + t : cy + e * (RW + 4.2);
+        const x = vert ? cx + e * (rwV(i) + 4.2) : cx + t, y = vert ? cy + t : cy + e * (rwH(j) + 4.2);
         if (Math.hypot(x - CX, y - CY) > 105) continue;
         const bi = Math.floor(x / B), bj = Math.floor(y / B);
         if (tunHill(x, y) || isMall(bi, bj) || offOk(x, y) || segKind(cx, y) === 'bridge' && vert || railB(bi, bj) && Math.abs(y - bj * B - 60) < 6 || isWater(bi, bj)) continue;
@@ -1374,20 +1489,45 @@ function trees(ci, cj) {
     if (hs(i, j, 173) > .7) { const x = cx - RW - 8, y = cy + 96; if (!tunHill(x, y) && !isMall(i - 1, j) && !isWater(i - 1, j) && Math.hypot(x - CX, y - CY) < 150) billboard(x, y, (hs(i, j, 174) * 60) | 0); }
   }
 }
+/* розмітка ділянки між перехрестями: звичайна вулиця (1.5 / 1.1) або проспект (1.3 + 1.5 + стрілки 1.18) */
+function arrowM(x, y, fx, fy, kind) {
+  const rx = fy, ry = -fx, P = (u, v) => [x + rx * u + fx * v, y + ry * u + fy * v, .036], q = pts => flat(pts.map(p => P(p[0], p[1])), '#ececec');
+  q([[-.14, -2.8], [.14, -2.8], [.14, .9], [-.14, .9]]); q([[-.55, .9], [.55, .9], [0, 2.2]]);
+  const s = kind === 'l' ? -1 : 1; q([[0, -.85], [0, -.45], [s * .95, .45], [s * .95, .05]]); q([[s * .62, .62], [s * 1.38, .58], [s * 1.25, -.25]]);
+}
+function segMarks(i, j, vert, dd) {
+  const cx = i * B, cy = j * B, av = vert ? AVV(i) : AVH(j), w = av ? RA : RW;
+  const a0 = vert ? rwH(j) : rwV(i), a1 = B - (vert ? rwH(j + 1) : rwV(i + 1));
+  const s0 = vert ? slOf(i, j, 'v') : slOf(i, j, 'h'), s1 = B - (vert ? slOf(i, j + 1, 'v') : slOf(i + 1, j, 'h'));
+  const Rr = (t0, t1, l0, l1, c) => vert ? rect(cx + l0, cy + t0, cx + l1, cy + t1, c, .03) : rect(cx + t0, cy + l0, cx + t1, cy + l1, c, .03);
+  for (const e of [-1, 1]) Rr(a0, a1, e * (w - .5) - .1, e * (w - .5) + .1, '#eee');
+  if (!av) {
+    const cA = vert ? AVH(j) : AVV(i), cB = vert ? AVH(j + 1) : AVV(i + 1), sA = cA ? s0 + 20 : s0 + 2, sB = cB ? s1 - 20 : s1 - 2;
+    if (cA) Rr(s0, sA, -.1, .1, '#fff'); if (cB) Rr(sB, s1, -.1, .1, '#fff');
+    for (let t = sA; t < sB - 3; t += 8) Rr(t, Math.min(t + 3, sB), -.1, .1, '#fff');
+    return;
+  }
+  for (const e of [-.22, .22]) Rr(s0, s1, e - .08, e + .08, '#fff');
+  for (const e of [-1, 1]) { const l = e * LDIV; Rr(s0, s0 + 20, l - .08, l + .08, '#fff'); Rr(s1 - 20, s1, l - .08, l + .08, '#fff'); for (let t = s0 + 23; t < s1 - 24; t += 9) Rr(t, t + 3, l - .08, l + .08, '#fff'); }
+  if (dd > 170) return;
+  const sd = vert ? 1 : -1, W_ = (t, l) => vert ? [cx + l, cy + t] : [cx + t, cy + l], f = vert ? [0, 1] : [1, 0];
+  for (const t of [s1 - 9, s1 - 33]) { let p = W_(t, sd * LIN); arrowM(p[0], p[1], f[0], f[1], 'l'); p = W_(t, sd * LOUT); arrowM(p[0], p[1], f[0], f[1], 'r'); }
+  for (const t of [s0 + 9, s0 + 33]) { let p = W_(t, -sd * LIN); arrowM(p[0], p[1], -f[0], -f[1], 'l'); p = W_(t, -sd * LOUT); arrowM(p[0], p[1], -f[0], -f[1], 'r'); }
+}
 function street(i, j) {
   const cx = i * B, cy = j * B, dd = Math.hypot(cx - CX, cy + 55 - CY), sn = S.season; if (dd > 210) return;
   const tun = tunAt(i, j);
   if (rule(i, j, 'v') === 'round') { const ring = (r, z, c) => flat(Array.from({ length: 24 }, (_, k) => [cx + Math.sin(k * TAU / 24) * r, cy + Math.cos(k * TAU / 24) * r, z]), c); ring(3.9, .05, '#c8c8c8'); ring(3.4, .06, sn === 2 ? '#eef3f6' : '#4f8a45'); if (dd < 130) fir(cx, cy, .9); }
-  for (const e of [-1, 1]) { rect(cx + e * (RW - .5) - .1, cy + RW, cx + e * (RW - .5) + .1, cy + B - RW, '#eee', .03); rect(cx + RW, cy + e * (RW - .5) - .1, cx + B - RW, cy + e * (RW - .5) + .1, '#eee', .03); }
-  for (let t = SL + 2; t < B - SL - 2; t += 8) { rect(cx - .1, cy + t, cx + .1, cy + t + 3, '#fff', .03); rect(cx + t, cy - .1, cx + t + 3, cy + .1, '#fff', .03); }
+  segMarks(i, j, true, dd); segMarks(i, j, false, dd);
   drawDirt(i, j);
   if (dd < 150) for (let q = 0; q < 4; q++) {
     const hd = q * PI / 2, dx = Math.sin(hd), dy = Math.cos(hd), rx = Math.cos(hd), ry = -Math.sin(hd), P = (a, b, z = .04) => [cx - dx * a + rx * b, cy - dy * a + ry * b, z];
-    flat([P(SL + .5, .2), P(SL + .5, 6.8), P(SL - .1, 6.8), P(SL - .1, .2)], '#fff');
-    for (let s = -5; s < 5; s++) flat([P(RW + 2, s * 1.3 + .1), P(RW + 2, s * 1.3 + 1.1), P(RW + 5.5, s * 1.3 + 1.1), P(RW + 5.5, s * 1.3 + .1)], '#e8e8e8');
+    const ax = Math.abs(dx) > .5 ? 'h' : 'v', aw = armW(i, j, ax), cw = crossW(i, j, ax), sl = slOf(i, j, ax), b0 = aw > RW ? .4 : .2;
+    flat([P(sl + .5, b0), P(sl + .5, aw - .2), P(sl - .1, aw - .2), P(sl - .1, b0)], '#fff');
+    const ns = Math.ceil(aw / 1.3); for (let s = -ns; s < ns; s++) flat([P(cw + 2, s * 1.3 + .1), P(cw + 2, s * 1.3 + 1.1), P(cw + 5.5, s * 1.3 + 1.1), P(cw + 5.5, s * 1.3 + .1)], '#e8e8e8');
   }
   if (!tun) {
-    if (segKind(cx, cy + 60) === 'bridge' && dd < 180) { const by0 = cy + RW + 2, by1 = cy + B - RW - 2; for (const e of [-1, 1]) { const x = cx + e * (RW + .5); box(x, (by0 + by1) / 2, 0, .35, by1 - by0, 0, .35, [205, 200, 190]); box(x, (by0 + by1) / 2, 0, .2, by1 - by0, 1, 1.15, [60, 90, 110]); for (let y = by0; y <= by1; y += 2.5) if (Math.abs(y - CY) < 90) box(x, y, 0, .14, .14, .3, 1.05, [60, 90, 110]); for (let y = by0; y <= by1; y += 24.5) { box(x, y, 0, .7, .7, 0, 2, [212, 206, 194]); lamp(x, y, 1, 0); } } }
+    if (segKind(cx, cy + 60) === 'bridge' && dd < 180) { const by0 = cy + rwH(j) + 2, by1 = cy + B - rwH(j + 1) - 2; for (const e of [-1, 1]) { const x = cx + e * (rwV(i) + .5); box(x, (by0 + by1) / 2, 0, .35, by1 - by0, 0, .35, [205, 200, 190]); box(x, (by0 + by1) / 2, 0, .2, by1 - by0, 1, 1.15, [60, 90, 110]); for (let y = by0; y <= by1; y += 2.5) if (Math.abs(y - CY) < 90) box(x, y, 0, .14, .14, .3, 1.05, [60, 90, 110]); for (let y = by0; y <= by1; y += 24.5) { box(x, y, 0, .7, .7, 0, 2, [212, 206, 194]); lamp(x, y, 1, 0); } } }
     if (hs(i, j, 50) > .9) { signB('works', cx + RW + 1.2, cy + 28); signB('limit30', cx + RW + 1.2, cy + 34); signB('works', cx - RW - 1.2, cy + 94); signB('limit30', cx - RW - 1.2, cy + 88); }
     if (hs(i, j, 31) > .8) { const x = cx + RW + 1.9; box(x + .7, cy + 52, 0, .1, 4, 0, 2.3, [150, 190, 210], { a: .55 }); box(x, cy + 52, 0, 1.7, 4.3, 2.35, 2.5, [40, 110, 170]); for (const e of [-1.9, 1.9]) box(x + .65, cy + 52 + e, 0, .12, .12, 0, 2.4, [60, 64, 72]); bench(x + .25, cy + 52, -1); signB('bus', cx + RW + .8, cy + 47); }
     if (hs(i, j, 60) > .8) { for (const yy of [73.2, 82]) rect(cx + RW + .8, cy + yy, cx + RW + 3.2, cy + yy + .15, '#fff', .04); rect(cx + RW + .8, cy + 73.2, cx + RW + .95, cy + 82.15, '#fff', .04); rect(cx + RW, cy + 66, cx + RW + 3.6, cy + 90, '#44464c', .02); signB('parking', cx + RW + .8, cy + 66); }
@@ -1410,7 +1550,7 @@ function street(i, j) {
     if (dd < 140) for (let n = 0; n < wait; n++) pedB3({ k: n === 2 ? 2 : 0, col: ['#c0392b', '#2980b9', '#27ae60', '#8e44ad'][n], ph: 0 }, sx - 3 + n * 1.8, sy + .3 + (n % 2) * .6);
   }
   if (hs(i, j, 9) > .93 && dd < 170) {
-    const y0 = cy + 60, xa = (i - 1) * B + RW, xb = (i + 1) * B - RW, a = Math.max(xa, CX - 70), b = Math.min(xb, CX + 70);
+    const y0 = cy + 60, xa = (i - 1) * B + rwV(i - 1), xb = (i + 1) * B - rwV(i + 1), a = Math.max(xa, CX - 70), b = Math.min(xb, CX + 70);
     rect(xa, y0 - 1.8, xb, y0 + 1.8, '#7a746b', .03); for (let x = Math.ceil(a / 1.2) * 1.2; x < b; x += 1.2) rect(x, y0 - 1.3, x + .4, y0 + 1.3, '#5a4632', .04);
     rect(xa, y0 - .83, xb, y0 - .67, '#bbb', .05); rect(xa, y0 + .67, xb, y0 + .83, '#bbb', .05);
     const closed = xingClosed(i, j), bl = S.time % 1 < .5;
@@ -1421,14 +1561,18 @@ function street(i, j) {
   const inT = (x, y) => tunHill(x, y) || tunAt(Math.round(x / B), Math.floor(y / B)) && Math.abs(x - Math.round(x / B) * B) < RW + 2 && y - Math.floor(y / B) * B > TUN0 - 1 && y - Math.floor(y / B) * B < TUN1 + 1;
   for (let q = 0; q < 4; q++) {
     const hd = q * PI / 2, dx = Math.sin(hd), dy = Math.cos(hd), rx = Math.cos(hd), ry = -Math.sin(hd), ax = Math.abs(dx) > .5 ? 'h' : 'v', rl = rule(i, j, ax);
-    const px = cx - dx * (SL + 1) + rx * (RW + 1.2), py = cy - dy * (SL + 1) + ry * (RW + 1.2);
+    const aw = armW(i, j, ax) + 1.2, sl = slOf(i, j, ax), px = cx - dx * (sl + 1) + rx * aw, py = cy - dy * (sl + 1) + ry * aw;
     if (rl === 'light') { const st = lightSt(i, j, ax), face = (CX - cx) * -dx + (CY - cy) * -dy > 0; lightB3(face ? st : '', px, py); }
     else if (rl === 'reg') { if (q === 0) regB3(lightSt(i, j, 'v'), cx + RW + 1.5, cy + RW + 1.5); }
     else signB(rl, px, py);
-    const t2 = ['limit50', 'nopark', 'cross', 'limit50'][(hs(i, j, q) * 4) | 0], qx = cx - dx * (SL + 26) + rx * (RW + 1.2), qy = cy - dy * (SL + 26) + ry * (RW + 1.2);
+    const onAvA = isAv(ax, ax === 'v' ? i : j), toAv = isAv(ax === 'v' ? 'h' : 'v', ax === 'v' ? j : i);
+    if (rl === 'light' && (onAvA || toAv) && dd < 140) { const cw = crossW(i, j, ax) + 1; lightB3((CX - cx) * -dx + (CY - cy) * -dy > 0 ? lightSt(i, j, ax) : '', cx + dx * cw - rx * aw, cy + dy * cw - ry * aw); }
+    const t2 = onAvA ? 'limit60' : ['limit50', 'nopark', 'cross', 'limit50'][(hs(i, j, q) * 4) | 0], qx = cx - dx * (sl + 26) + rx * aw, qy = cy - dy * (sl + 26) + ry * aw;
     if (!inT(qx, qy)) signB(t2, qx, qy);
-    if (hs(i, j, 11 + q) > .85) { const vx = cx - dx * (SL + 55) + rx * (RW + 1.5), vy = cy - dy * (SL + 55) + ry * (RW + 1.5); if (!inT(vx, vy)) camB3(vx, vy); }
-    if (hs(i, j, 8) > .88 && q === 0) { signB('school', cx + RW + 1.5, cy + RW + 3); signB('limit20', cx + RW + 1.5, cy + RW + 6); }
+    if (onAvA && dd < 160) signB('lanes', cx - dx * (sl + 42) + rx * aw, cy - dy * (sl + 42) + ry * aw);
+    if (toAv && !onAvA && rl !== 'light' && dd < 160) { const lx = cx - dx * (sl + 40) + rx * aw, ly = cy - dy * (sl + 40) + ry * aw; if (!inT(lx, ly)) signB(rl === 'stop' ? 'yds' : 'yd', lx, ly); }
+    if (hs(i, j, 11 + q) > .85) { const vx = cx - dx * (SL + 55) + rx * (aw + .3), vy = cy - dy * (SL + 55) + ry * (aw + .3); if (!inT(vx, vy)) camB3(vx, vy); }
+    if (hs(i, j, 8) > .88 && q === 0) { signB('school', cx + rwV(i) + 1.5, cy + rwH(j) + 3); signB('limit20', cx + rwV(i) + 1.5, cy + rwH(j) + 6); }
   }
 }
 
@@ -1832,9 +1976,9 @@ function render(cx2, w, h, cam, foc, mini) {
 function seasonGround() {
   const i0 = Math.round(CX / B), j0 = Math.round(CY / B);
   if (S.season === 2) {
-    for (let k = Math.floor((CY - 70) / 24); k < (CY + 70) / 24; k++) if (iceAt(i0, k, true) && segKind(i0 * B, k * 24 + 5) !== 'tunnel') { rect(i0 * B - RW + .6, k * 24, i0 * B + RW - .6, k * 24 + 10, 'rgba(190,230,255,.55)', .045); rect(i0 * B + 1.5, k * 24 + 3, i0 * B + 5, k * 24 + 4, 'rgba(255,255,255,.7)', .046); }
-    for (let k = Math.floor((CX - 70) / 24); k < (CX + 70) / 24; k++) if (iceAt(j0, k, false)) rect(k * 24, j0 * B - RW + .6, k * 24 + 10, j0 * B + RW - .6, 'rgba(190,230,255,.55)', .045);
-    for (let y = Math.floor((CY - 45) / 4) * 4; y < CY + 45; y += 4) for (const e of [-1, 1]) { const x = i0 * B + e * (RW + .35); if (!offOk(x, y) && !tunHill(x + e, y) && !isMall(Math.floor(x / B), Math.floor(y / B)) && Math.abs(y - Math.round(y / B) * B) > RW + 1) cone(x + e * .25, y + hs(y, e) * 1.5, .55 + hs(e, y) * .35, 0, .28 + hs(e, y) * .25, [296, 302, 308], 5, y); }
+    for (let k = Math.floor((CY - 70) / 24); k < (CY + 70) / 24; k++) if (iceAt(i0, k, true) && segKind(i0 * B, k * 24 + 5) !== 'tunnel') { rect(i0 * B - rwV(i0) + .6, k * 24, i0 * B + rwV(i0) - .6, k * 24 + 10, 'rgba(190,230,255,.55)', .045); rect(i0 * B + 1.5, k * 24 + 3, i0 * B + 5, k * 24 + 4, 'rgba(255,255,255,.7)', .046); }
+    for (let k = Math.floor((CX - 70) / 24); k < (CX + 70) / 24; k++) if (iceAt(j0, k, false)) rect(k * 24, j0 * B - rwH(j0) + .6, k * 24 + 10, j0 * B + rwH(j0) - .6, 'rgba(190,230,255,.55)', .045);
+    for (let y = Math.floor((CY - 45) / 4) * 4; y < CY + 45; y += 4) for (const e of [-1, 1]) { const x = i0 * B + e * (rwV(i0) + .35); if (!offOk(x, y) && !tunHill(x + e, y) && !isMall(Math.floor(x / B), Math.floor(y / B)) && Math.abs(y - Math.round(y / B) * B) > rwH(Math.round(y / B)) + 1) cone(x + e * .25, y + hs(y, e) * 1.5, .55 + hs(e, y) * .35, 0, .28 + hs(e, y) * .25, [296, 302, 308], 5, y); }
   } else for (let y = Math.floor((CY - 40) / 1.3) * 1.3; y < CY + 40; y += 1.3) { if (segKind(i0 * B, y) === 'tunnel') continue; const q = Math.round(y / 1.3), x = i0 * B + (hs(q, i0, 96) > .5 ? 1 : -1) * (4.8 + hs(q, i0, 97) * 4.5); rect(x, y, x + .22, y + .22, ['#d9831f', '#b5451b', '#e0b42b'][(hs(q, i0, 98) * 3) | 0], .05); }
 }
 function ownDents() {
@@ -1912,8 +2056,8 @@ const iceAt = (i, k, ax) => hs(i, k, ax ? 90 : 91) > .8;
 function onIce(x, y) {
   if (S.season !== 2) return false;
   const i = Math.round(x / B), j = Math.round(y / B);
-  if (Math.abs(x - i * B) < RW) { const k = Math.floor(y / 24); return iceAt(i, k, true) && y - k * 24 < 10; }
-  if (Math.abs(y - j * B) < RW) { const k = Math.floor(x / 24); return iceAt(j, k, false) && x - k * 24 < 10; }
+  if (Math.abs(x - i * B) < rwV(i)) { const k = Math.floor(y / 24); return iceAt(i, k, true) && y - k * 24 < 10; }
+  if (Math.abs(y - j * B) < rwH(j)) { const k = Math.floor(x / 24); return iceAt(j, k, false) && x - k * 24 < 10; }
   return false;
 }
 
@@ -1971,18 +2115,18 @@ function findCell(pred) {
   return null;
 }
 const noTun = (i, j) => !(hs(i, j, 22) > .93);
-const clean = (i, j) => !railB(i - 1, j) && !(hs(i, j, 9) > .93) && !tunB(i - 1, j) && !tunB(i, j);
+const clean = (i, j) => !AVV(i) && !railB(i - 1, j) && !(hs(i, j, 9) > .93) && !tunB(i - 1, j) && !tunB(i, j);
 const quiet = (i, j) => clean(i, j) && !(hs(i, j, 50) > .9) && rule(i, j, 'v') !== 'round';
 function tp(x, y, h) {
   S.tpN = (S.tpN || 0) + 1; SUR = []; S.nextSur = S.time + 35;
   Object.assign(S, { x, y, px: x, py: y, h, speed: 0, steer: 0, inZ: false, ent: null, minSp: 99, pol: null, started: false, ambSp: 0, tLane: 0, tSp: 0, sL: false, sR: false, haz: false, k0: segKind(x, y), dist: dist_(Math.floor(x / B), Math.floor(y / B)) });
   S.nextAcc = S.time + 90; S.nextPol = S.time + 110; S.nextAmb = S.time + 70; S.nextJ = S.time + 25;
-  cars.length = 0; trams.length = 0; TP = []; peds.length = 0; birds.length = 0; walkers.length = 0; parts.length = 0;
+  cars.length = 0; S.jam = null; S.nextJam = S.time + 45; S.chk = 0; trams.length = 0; TP = []; peds.length = 0; birds.length = 0; walkers.length = 0; parts.length = 0;
   if (S.mode === 'manual') { S.gear = 0; S.hb = true; } else { S.ag = 'D'; S.hb = false; }
 }
 function mkCar(ty, x, y, h, o) {
   const T = TY[ty], ax = Math.abs(Math.cos(h)) > .7 ? 'v' : 'h', dir = ax === 'v' ? Math.sign(Math.cos(h)) : Math.sign(Math.sin(h)), p = ax === 'v' ? y : x, idx = Math.round((ax === 'v' ? x : y) / B), nx = dir > 0 ? Math.ceil(p / B) : Math.floor(p / B);
-  const c = Object.assign({ ty, cyc: !!T.cyc, sbus: !!T.sbus, w: T.w, l: T.l, col: rnd_(COLS), cv: T.v, x, y, h, v: 0, axis: ax, dir, L: ax === 'v' ? x : y, ni: ax === 'v' ? idx : nx, nj: ax === 'v' ? nx : idx, mode: 'lane', plan: 's', go: false, wt: 0 }, o); cars.push(c); return c;
+  const c = Object.assign({ ty, cyc: !!T.cyc, sbus: !!T.sbus, w: T.w, l: T.l, col: rnd_(COLS), cv: T.v, x, y, h, v: 0, axis: ax, dir, L: ax === 'v' ? x : y, ni: ax === 'v' ? idx : nx, nj: ax === 'v' ? nx : idx, mode: 'lane', plan: 's', go: false, wt: 0, ln: isAv(ax, idx) ? (Math.abs((ax === 'v' ? x : y) - idx * B) > LDIV ? 1 : 0) : 1 }, o); cars.push(c); return c;
 }
 function spawnJam(x, y) {
   mkCar(0, x, y + 30, .5, { cr: true, crt: 28 }); mkCar(2, x + .6, y + 36, -.6, { cr: true, crt: 28 });
@@ -1994,7 +2138,7 @@ const SITS = [
   ['dawn', '🌅 Світанок'], ['noon', '☀️ Ясний день'], ['sunset', '🌇 Захід сонця'], ['stars', '🌙 Зоряна ніч і місяць'], ['rainy', '🌧 Дощ, хмари й калюжі'], ['dirt', '🟤 Ґрунтовка: пил з-під коліс'],
   ['par', '🅿️ Екзамен: паралельна парковка'], ['bay', '🅿️ Екзамен: заднім ходом між авто'], ['round', '↻ Кругове перехрестя'], ['tram', '🚋 Трамвай і зупинка'],
   ['works', '🚧 Дорожні роботи'], ['sbus', '🚌 Шкільний автобус'], ['bikes', '🚲 Велосипедист і самокат'], ['jam', '🚗 Пробка і аварія'],
-  ['police', '👮 Поліція: документи'], ['tunnel', '🚇 Тунель'], ['bridge', '🌉 Міст'], ['sto', '🔧 СТО (ремонт)'], ['gas', '⛽ АЗС'],
+  ['police', '👮 Поліція: документи'], ['avenue', '🛣 Проспект на 4 смуги'], ['rush', '🚦 Година пік і затор'], ['tunnel', '🚇 Тунель'], ['bridge', '🌉 Міст'], ['sto', '🔧 СТО (ремонт)'], ['gas', '⛽ АЗС'],
   ['mall0', '🛍 ТРЦ «Лазур»: тісні місця'], ['mall1', '🏛 Пасаж «Сонячний»: коса'], ['mall2', '🌃 ТРЦ «Квант»: колони'], ['mall3', '🌳 Екомол «Каштан»: паралельна'], ['normal', '🏢 Житлові квартали (6 і 9 поверхів)'], ['door', '🚪 Несподіванка: дверцята'], ['brake', '🛑 Різке гальмування попереду'],
   ['center', '🏙 Центр'], ['private', '🏡 Приватний сектор'], ['industry', '🏭 Промзона'], ['water', '🌊 Набережна']
 ];
@@ -2002,7 +2146,8 @@ function goSit(id) {
   EX = null; $('exam').hidden = true;
   const at = (pred, fn) => { const c = findCell(pred); if (!c) { toast('Поруч не знайдено такого місця', 'bad'); return false; } fn(c[0] * B, c[1] * B, c[0], c[1]); return true; };
   const north = (cx, y) => tp(cx + LN, y, 0);
-  if (id === 'par') startExam('par');
+  if (id === 'avenue' || id === 'rush') { at((i, j) => AVV(i) && !AVH(j) && rule(i, j + 1, 'v') === 'light' && !isWater(i - 1, j) && !isWater(i, j) && ![-1, 0].some(a => [-1, 0, 1].some(b => hs(i + a, j + b, 8) > .88)), (cx, cy, i, j) => { tp(cx + LOUT, cy + 26, 0); if (id === 'rush') { setTime(205, 0); S.nextJam = S.time + 2; setTimeout(() => { if (!S.jam) startJam({ ax: 'v', idx: i, dir: 1 }); }, 300); } else { setTime(120, 0); toast('🛣 Проспект: 4 смуги. Ліва смуга — для обгону й лівого повороту, права — для руху й правого повороту'); } }); }
+  else if (id === 'par') startExam('par');
   else if (id === 'bay') startExam('bay');
   else if (id === 'round') at((i, j) => rule(i, j, 'v') === 'round' && clean(i, j) && clean(i, j - 1) && !(hs(i, j, 50) > .9) && !(hs(i, j - 1, 50) > .9), (cx, cy) => { north(cx, cy - 48); toast('Попереду коло: дай дорогу тим, хто вже на ньому'); });
   else if (id === 'tram') at((i, j) => hs(j, 0, 30) > .72 && quiet(i, j - 1) && clean(i, j), (cx, cy) => { north(cx, cy - 34); trams.push({ x: cx - 75, y: cy, dir: 1, v: 6, st: 0 }); toast('🚋 Трамвай зліва! Пропусти його перед коліями'); setTimeout(() => showQuiz('tram', true), 7000); });
@@ -2013,7 +2158,7 @@ function goSit(id) {
   else if (id === 'police') at(quiet, (cx, cy) => { north(cx, cy + 15); const x = cx + RW + .8, y = cy + 62; S.pol = { x, y, done: false, car: { ty: 7, w: 1.85, l: 4.6, col: [235, 235, 240], x: x + 1.8, y: y + 7, h: 0, brake: false, dmg: 0 } }; toast('👮 Інспектор показує жезлом: зупинись біля нього!', 'bad'); });
   else if (id === 'tunnel') at((i, j) => hs(i, j, 22) > .93 && !railB(i, j - 1) && !railB(i, j) && !tunB(i - 1, j - 1) && !(hs(i, j - 1, 50) > .9), (cx, cy) => north(cx, cy - 24));
   else if (id === 'bridge') at((i, j) => isWater(i - 1, j) && isWater(i, j) && clean(i, j) && clean(i, j - 1), (cx, cy) => north(cx, cy - 24));
-  else if (SKYSIT[id]) at((i, j) => dist_(i, j) === 'private' && quiet(i, j) && clean(i, j) && !(hs(j, 0, 30) > .72) && !dirtSeg(false, i, j) && !dirtSeg(false, i - 1, j) && !dirtSeg(true, i, j), (cx, cy) => { const q = SKYSIT[id]; if (id === 'dawn') tp(cx + 20, cy - LN, PI / 2); else if (id === 'sunset') tp(cx + 100, cy + LN, -PI / 2); else north(cx, cy + 22); setTime(q[0], q[1]); S.wet = q[2]; toast(q[3]); });
+  else if (SKYSIT[id]) at((i, j) => dist_(i, j) === 'private' && !AVH(j) && quiet(i, j) && clean(i, j) && !(hs(j, 0, 30) > .72) && !dirtSeg(false, i, j) && !dirtSeg(false, i - 1, j) && !dirtSeg(true, i, j), (cx, cy) => { const q = SKYSIT[id]; if (id === 'dawn') tp(cx + 20, cy - LN, PI / 2); else if (id === 'sunset') tp(cx + 100, cy + LN, -PI / 2); else north(cx, cy + 22); setTime(q[0], q[1]); S.wet = q[2]; toast(q[3]); });
   else if (id === 'dirt') at((i, j) => dirtSeg(true, i, j), (cx, cy) => { north(cx, cy + SL + 3); setTime(70, 0); S.wet = 0; toast('🟤 Ґрунтовка: розженись і подивись у дзеркала або натисни F'); });
   else if (id.startsWith('mall')) at((i, j) => isMall(i, j) && mallType(i, j) === +id[4], (cx, cy, i, j) => goMall(i, j));
   else if (id === 'door' || id === 'brake') at((i, j) => quiet(i, j) && quiet(i, j + 1) && !isMall(i, j) && !isWater(i, j), (cx, cy) => { north(cx, cy + 22); const n = S.tpN; setTimeout(() => { if (n === S.tpN && S.run) surprise(id); }, 1600); });
@@ -2087,7 +2232,7 @@ function drawTop() {
   const P = (x, y) => { const dx = x - S.x, dy = y - S.y; return [W_ / 2 + (dx * co - dy * s) * k, H_ / 2 - (dx * s + dy * co) * k]; };
   const poly = (pts, f, st) => { c.beginPath(); pts.forEach((p, n) => { const q = P(p[0], p[1]); n ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]); }); c.closePath(); if (f) { c.fillStyle = f; c.fill(); } if (st) { c.strokeStyle = st; c.lineWidth = 2; c.stroke(); } };
   c.fillStyle = '#2b2f36'; c.fillRect(0, 0, W_, H_);
-  const i = Math.round(S.x / B); poly([[i * B - RW, S.y - 30], [i * B + RW, S.y - 30], [i * B + RW, S.y + 30], [i * B - RW, S.y + 30]], '#4b4b50');
+  const i = Math.round(S.x / B), w_ = rwV(i); poly([[i * B - w_, S.y - 30], [i * B + w_, S.y - 30], [i * B + w_, S.y + 30], [i * B - w_, S.y + 30]], '#4b4b50');
   poly([[i * B - .1, S.y - 30], [i * B + .1, S.y - 30], [i * B + .1, S.y + 30], [i * B - .1, S.y + 30]], '#ddd');
   if (EX) for (const z of zones(EX.type, EX.i, EX.j)) poly([[z[0], z[1]], [z[2], z[1]], [z[2], z[3]], [z[0], z[3]]], 'rgba(46,204,113,.28)', '#2ecc71');
   for (const o of STAT.concat(cars)) if (Math.hypot(o.x - S.x, o.y - S.y) < 18) poly(corners(o), o.ob ? '#e67e22' : '#8b95a5');
@@ -2124,7 +2269,7 @@ function newWalker() {
   const i = Math.round(S.x / B) + (Math.random() * 3 | 0) - 1, sd = Math.random() < .5 ? 1 : -1, r = Math.random();
   const y = S.y + (walkers.length < 20 && !S.started ? (Math.random() - .5) * 150 : (Math.random() < .5 ? -1 : 1) * (50 + Math.random() * 70));
   const k = r < .15 ? 4 : r < .25 ? 2 : r < .37 ? 1 : 0, dir = Math.random() < .5 ? 1 : -1;
-  const w = { x: i * B + sd * (RW + (Math.random() < .5 ? 1.9 : 4.8) + Math.random() * 1.6), y, dir, k, sp: [1.2, 1.5, .7, 0, 1][k], col: rnd_(['#c0392b', '#2980b9', '#27ae60', '#f39c12', '#8e44ad', '#ecf0f1', '#16a085', '#34495e']), ph: Math.random() * 6, dog: r > .72 && r < .86 };
+  const w = { x: i * B + sd * (rwV(i) + (Math.random() < .5 ? 1.9 : 4.8) + Math.random() * 1.6), y, dir, k, sp: [1.2, 1.5, .7, 0, 1][k], col: rnd_(['#c0392b', '#2980b9', '#27ae60', '#f39c12', '#8e44ad', '#ecf0f1', '#16a085', '#34495e']), ph: Math.random() * 6, dog: r > .72 && r < .86 };
   if (!isWalkable(w.x, w.y)) return; walkers.push(w);
 }
 const isWalkable = (x, y) => !onRoad(x, y) && !offOk(x, y) && !solidAt(x, y) && !tunHill(x, y) && !isMall(Math.floor(x / B), Math.floor(y / B));
