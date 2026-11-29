@@ -23,7 +23,10 @@ const armW = (i, j, ax) => ax === 'v' ? rwV(i) : rwH(j), crossW = (i, j, ax) => 
 const slOf = (i, j, ax) => crossW(i, j, ax) > RW ? SL + 3 : SL;
 const FV = new Set([1, 7, 9, 22, 31, 50, 60, 80, 207]);   /* об'єкти біля звичайних вулиць, яких немає на проспектах */
 const hs0 = (a, b, c = 0) => { const n = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453; return n - Math.floor(n); };
-const hs = (a, b, c = 0) => c && (FV.has(c) && AVV(a) || c === 30 && b === 0 && AVH(a) || c === 208 && AVH(b)) ? 0 : hs0(a, b, c);
+/* ---------- v14: річка через усе місто (ряд кварталів RJ) і великий арковий міст ---------- */
+const RJ = 2, RIVD = 7.5;                                  /* RJ — ряд кварталів, де тече річка; RIVD — на скільки вода нижче дороги */
+const RZ = new Set([1, 7, 8, 9, 11, 12, 13, 14, 22, 31, 50, 60, 80]);   /* об'єктів, яких на річці не буває */
+const hs = (a, b, c = 0) => c && (FV.has(c) && AVV(a) || c === 30 && b === 0 && AVH(a) || c === 208 && AVH(b) || b === RJ && RZ.has(c)) ? 0 : hs0(a, b, c);
 const K = { 1: 130, 2: 75, 3: 52, 4: 39, 5: 31, R: 110 }, AC_ = { 1: 14, 2: 9, 3: 6, 4: 4.5, 5: 3.5, R: 6 };
 const angd = (a, b) => ((a - b + PI) % TAU + TAU) % TAU - PI;
 /* типи авто: w,l,b(верх кузова),t(верх кабіни),a,c(частка довжини кабіни),v(швидкість м/с) */
@@ -49,8 +52,8 @@ const BCOLS = [[200, 185, 150], [190, 130, 110], [160, 175, 195], [215, 215, 205
 function rule(i, j, ax) { if (AVV(i) || AVH(j)) { if (AVV(i) && AVH(j)) return 'light'; if (hs0(i, j, 177) < .62) return 'light'; return ax === (AVV(i) ? 'v' : 'h') ? 'prio' : hs0(i, j, 178) < .55 ? 'stop' : 'yield'; } if (hs(i, j, 10) > .93) return 'reg'; if (hs(i, j, 40) > .82) return 'round'; const k = ((i * 3 + j * 5) % 9 + 9) % 9; if (k < 3) return 'light'; if (k < 5) return ax === 'v' ? 'stop' : 'prio'; if (k === 5) return ax === 'h' ? 'stop' : 'prio'; if (k === 6) return ax === 'h' ? 'yield' : 'prio'; return 'equal'; }
 const railB = (i, j) => hs(i, j, 9) > .93 || hs(i + 1, j, 9) > .93;
 const tunB = (i, j) => hs(i, j, 22) > .93 || hs(i + 1, j, 22) > .93;
-const dist_ = (i, j) => { const k = hs(Math.floor(i / 3), Math.floor(j / 3), 20); return k < .2 ? 'center' : k < .45 ? 'private' : k < .7 ? 'normal' : k < .85 ? 'industry' : 'water'; };
-const isWater = (i, j) => dist_(i, j) === 'water' && hs(i, j, 21) > .35 && !(hs(i, j, 1) > .6 || hs(i, j, 60) > .8 || hs(i + 1, j, 7) > .82 || hs(i + 1, j, 80) > .85);
+const dist_ = (i, j) => { if (j === RJ) return 'water'; if (j === RJ - 1 || j === RJ + 1) return 'center'; const k = hs(Math.floor(i / 3), Math.floor(j / 3), 20); return k < .2 ? 'center' : k < .45 ? 'private' : k < .7 ? 'normal' : k < .85 ? 'industry' : 'water'; };
+const isWater = (i, j) => j === RJ || dist_(i, j) === 'water' && hs(i, j, 21) > .35 && !(hs(i, j, 1) > .6 || hs(i, j, 60) > .8 || hs(i + 1, j, 7) > .82 || hs(i + 1, j, 80) > .85);
 function segKind(x, y) { const i = Math.round(x / B), j = Math.floor(y / B), ry = y - j * B; if (Math.abs(x - i * B) >= rwV(i)) return null; if (hs(i, j, 22) > .93) return ry > TUN0 && ry < TUN1 ? 'tunnel' : null; if (ry <= rwH(j) + 2 || ry >= B - rwH(j + 1) - 2) return null; return isWater(i - 1, j) && isWater(i, j) ? 'bridge' : null; }
 const xoff = (i, j) => (((i * 7 + j * 3) % 50) + 50) % 50;
 function xingClosed(i, j) { const u = (S.time + xoff(i, j)) % 50; return u > 4 && u < 24; }
@@ -111,6 +114,7 @@ const QZ = {
   tram: { q: 'Хто має перевагу при однаковому рівні доріг з трамваєм?', o: ['Трамвай', 'Автомобіль', 'Той, хто швидший'], a: 0, e: 'Трамвай має перевагу, а ще не можна перетинати колії перед ним.' },
   bus: { q: 'Що робити, коли автобус з дітьми зупинився з увімкненими аварійними вогнями?', o: ['Об’їхати на швидкості', 'Знизити швидкість, а за потреби зупинитись, щоб не наїхати на дітей', 'Просигналити'], a: 1, e: 'ПДР 18.9: біля транспорту зі знаком «Діти» з увімкненими вогнями знизь швидкість і за потреби зупинись.' },
   pol: { q: 'Інспектор показав жезлом зупинитись. Що робити?', o: ['Зупинитись і показати документи', 'Поїхати далі', 'Сперечатись'], a: 0, e: 'Вимога поліцейського обов’язкова: зупинись і надай документи (посвідчення, техпаспорт, страховку).' },
+  bridge: { q: 'Що заборонено водієві на мосту?', o: ['Обгін і зупинка', 'Рух зі швидкістю 40 км/год', 'Вмикати ближнє світло'], a: 0, e: 'На мостах, естакадах і в тунелях обгін заборонений, як і зупинка та стоянка.' },
   tunnel: { q: 'Що обов’язково слід зробити, в’їжджаючи в тунель?', o: ['Увімкнути ближнє світло', 'Вимкнути фари', 'Збільшити швидкість'], a: 0, e: 'У тунелі потрібне ближнє світло, а обгін і зупинки заборонені.' },
   lane: { q: 'Ви на дорозі з двома смугами в одному напрямку і хочете повернути праворуч. Що треба зробити?', o: ['Завчасно перестроїтися в крайню праву смугу з поворотником', 'Повертати з тієї смуги, де їдеш зараз', 'Зайняти ліву смугу, щоб повернути ширше'], a: 0, e: 'Перед поворотом треба завчасно зайняти відповідне крайнє положення: праворуч — з правої смуги, ліворуч — з лівої (ПДР 10.4).' },
   solid: { q: 'Що означає подвійна суцільна лінія посередині проспекту (розмітка 1.3)?', o: ['Її можна перетинати, якщо немає зустрічних', 'Вона розділяє зустрічні потоки, перетинати її заборонено', 'Це межа смуги для громадського транспорту'], a: 1, e: 'Розмітка 1.3 розділяє транспортні потоки протилежних напрямків на дорогах з чотирма і більше смугами. Перетинати її заборонено.' },
@@ -427,12 +431,12 @@ function extra2(dt, sp) {
     else if ((p.done && d > 40) || d > 300) S.pol = null;
   }
   for (const c of cars) if (c.cyc) { const dx = c.x - S.x, dy = c.y - S.y, f = dx * fx + dy * fy, r = dx * Math.cos(S.h) - dy * Math.sin(S.h); if (Math.abs(f) < 3 && Math.abs(r) < 1.6 && sp > 10 && can('cy', 3)) fine(10, 'Надто близько до велосипедиста чи самоката!'); }
-  while (birds.length < 12) { const i = Math.round(S.x / B) + (Math.random() * 3 | 0) - 1, sd = Math.random() < .5 ? 1 : -1; birds.push({ x: i * B + sd * (RW + 3 + Math.random() * 4), y: S.y + (Math.random() - .5) * 120, z: .1, fl: false, vx: 0, vy: 0, vz: 0 }); }
+  for (let k = 0; k < 14 && birds.length < 12; k++) { const i = Math.round(S.x / B) + (Math.random() * 3 | 0) - 1, sd = Math.random() < .5 ? 1 : -1, bx = i * B + sd * (RW + 3 + Math.random() * 4), by = S.y + (Math.random() - .5) * 120; if (isWater(Math.floor(bx / B), Math.floor(by / B))) continue; birds.push({ x: bx, y: by, z: .1, fl: false, vx: 0, vy: 0, vz: 0 }); }
   for (let i = birds.length - 1; i >= 0; i--) { const b = birds[i]; if (!b.fl && Math.hypot(b.x - S.x, b.y - S.y) < 11) { b.fl = true; b.vx = (Math.random() - .5) * 6; b.vy = (Math.random() - .5) * 6; b.vz = 3 + Math.random() * 3; } if (b.fl) { b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; } if (b.z > 14 || Math.hypot(b.x - S.x, b.y - S.y) > 150) birds.splice(i, 1); }
   const sk = segKind(S.x, S.y); S.inTun = sk === 'tunnel';
   if (sk === 'tunnel' && !S.lights && sp > 5) fine(5, 'У тунелі вмикай ближнє світло!', 'tl', 8);
   if (sk && sp < 1 && S.on && can('stp', 8)) fine(5, 'Зупинка на мосту/в тунелі заборонена!');
-  if (sk !== S.k0 && sk) { toast(sk === 'tunnel' ? 'Тунель: фари, 40 км/год, без обгону й зупинок' : 'Міст: 40 км/год, без обгону й зупинок'); if (sk === 'tunnel') showQuiz('tunnel'); } S.k0 = sk;
+  if (sk !== S.k0 && sk) { toast(sk === 'tunnel' ? 'Тунель: фари, 40 км/год, без обгону й зупинок' : 'Міст: 40 км/год, без обгону й зупинок'); if (sk === 'tunnel') showQuiz('tunnel'); else if (AVV(Math.round(S.x / B)) && !S.bq) { S.bq = 1; showQuiz('bridge'); } } S.k0 = sk;
 }
 function approachers(i, j, me, fromRight) {
   const cx = i * B, cy = j * B;
@@ -562,18 +566,25 @@ function avCap() {
   if (EX || !avList(210).length) return 0;
   let n = rushHour() ? 80 : isNight() ? 68 : 60;
   if (S.jam) n += 24;
+  if (bridgeNear()) n += 16;
   return n;
 }
-function newAvCar(fill) {
-  const AL = avList(210); if (!AL.length) return;
+/* найближчий великий міст-арка (проспект через річку) */
+function bridgeNear() {
+  const ci = Math.round(S.x / B); let best = null;
+  for (let d = -3; d <= 3; d++) { const i = ci + d; if (!AVV(i)) continue; const dx = Math.abs(S.x - i * B), dy = Math.abs(S.y - (RJ + .5) * B); if (dx < 240 && dy < 240 && (!best || dx < best.dx)) best = { i, dx }; }
+  return best;
+}
+function newAvCar(fill, br) {
+  const AL = br ? [{ ax: 'v', idx: br.i, lat: 0 }] : avList(210); if (!AL.length) return;
   for (let t = 0; t < 12; t++) {
     const a = rnd_(AL), dir = Math.random() < .5 ? 1 : -1, along = a.ax === 'v' ? S.y : S.x;
-    const p = along + (Math.random() < .5 ? -1 : 1) * ((fill ? 55 : 120) + Math.random() * (fill ? 250 : 190)), m = ((p % B) + B) % B;
+    const p = br ? RJ * B + 31 + Math.random() * (B - 62) : along + (Math.random() < .5 ? -1 : 1) * ((fill ? 55 : 120) + Math.random() * (fill ? 250 : 190)), m = ((p % B) + B) % B;
     if (Math.min(m, B - m) < 30) continue;
     const ln = Math.random() < .5 ? 0 : 1, Lc = laneOf(a.ax, dir, a.idx, ln), x = a.ax === 'v' ? Lc : p, y = a.ax === 'v' ? p : Lc;
-    const dd = Math.hypot(x - S.x, y - S.y); if (dd < 45) continue;
+    const dd = Math.hypot(x - S.x, y - S.y); if (dd < (br ? 60 : 45)) continue;
     if (fill && dd < 110 && (x - S.x) * Math.sin(S.h) + (y - S.y) * Math.cos(S.h) > 0) continue;      /* не «з нічого» просто перед носом */
-    if (cars.some(o => Math.hypot(o.x - x, o.y - y) < 10 || (Math.abs((a.ax === 'v' ? o.x : o.y) - Lc) < 2.4 && Math.abs((a.ax === 'v' ? o.y : o.x) - p) < 22))) continue;
+    if (cars.some(o => Math.hypot(o.x - x, o.y - y) < 10 || (Math.abs((a.ax === 'v' ? o.x : o.y) - Lc) < 2.4 && Math.abs((a.ax === 'v' ? o.y : o.x) - p) < (br ? 13 : 22)))) continue;
     const ty = TPICK[Math.random() * TPICK.length | 0], T = TY[ty], fastTy = isPass(ty);
     const agg = fastTy && Math.random() < (rushHour() ? .45 : isNight() ? .5 : .38);
     const cv = T.v + 1 + Math.random() * 3 + (agg ? 3 + Math.random() * 5.5 : 0);
@@ -702,6 +713,8 @@ function update(dt) {
   let nav = avCount(); const acap = avCap();
   for (let n = 0, cap = carCap(); n < 8 && cars.length - nav < cap; n++) newCar(cars.length < 12 && !S.started);
   for (let n = 0; n < 6 && nav < acap; n++, nav++) newAvCar(nav < acap * .4);
+  const bn = EX ? null : bridgeNear();                 /* на мосту завжди щільний рух */
+  if (bn) { let cnt = 0; for (const c of cars) if (c.mode === 'lane' && c.axis === 'v' && Math.abs(c.x - bn.i * B) < 12 && c.y > RJ * B + 20 && c.y < (RJ + 1) * B - 20) cnt++; for (let n = 0, want = rushHour() ? 26 : 18; n < 3 && cnt < want; n++, cnt++) newAvCar(false, bn); }
   jamStep(dt);
   S.started = true;
   buildStatics();
@@ -1215,6 +1228,7 @@ function lake(x0, y0, x1, y1, i, j) {
   if (S.season !== 2) for (let k = 0; k < 14; k++) { const x = x0 + 5 + hs(i, k, 130) * (x1 - x0 - 15), y = y0 + 5 + hs(k, j, 131) * (y1 - y0 - 10) + Math.sin(S.time + k) * .5; rect(x, y, x + 4, y + .35, '#7cc0e6', .006); }
 }
 function blockB(i, j, mini) {
+  if (j === RJ) return;
   const X0 = i * B, Y0 = j * B, mx = X0 + B / 2, my = Y0 + B / 2, dk = dist_(i, j), R_ = k => hs(i, j, k), near = Math.hypot(mx - CX, my - CY);
   if (isMall(i, j)) return mallB(i, j, mini);
   if (tunB(i, j) || railB(i, j)) {                       /* ліс біля тунелю та колії */
@@ -1631,6 +1645,7 @@ function solidAt(x, y) {
   if (isWater(ri - 1, j) && isWater(ri, j) && !tunAt(ri, j) && ry > rwH(j) + 2 && ry < B - rwH(j + 1) - 2 && ax > rwV(ri) + .25 && ax < rwV(ri) + 6) return 'rail';
   if (hasSTO(ri, j) && x - ri * B > -RW - 13 && x - ri * B < -RW - 8.9 && ry > 65.5 && ry < 80.5) return 'wall';
   if (isMall(i, j)) return u > 8.5 && u < 111.5 && v > 69.5 && v < 112 ? 'wall' : null;
+  if (j === RJ) return u > RW + 4.4 && u < B - RW - 4.4 && v > rwH(j) + 3 && v < B - rwH(j + 1) - 3 ? 'water' : null;
   const e = isWater(i, j) ? RW + 4.4 : RW + 12;
   return u > e && u < B - e && v > e && v < B - e ? (isWater(i, j) ? 'water' : 'wall') : null;
 }
@@ -1687,17 +1702,126 @@ function surDraw(mini) {
 }
 
 /* ---------- сцена ---------- */
+/* ---------- v14: річка, набережні та великий арковий міст ---------- */
+const WZ = -RIVD, RK = { water: -16, foam: -15, wall: -13, pier: -9, fascia: -8, deck: 12 };   /* порядок шарів землі (від нижчого до вищого) */
+/* усе, що нижче дороги (вода, стіни набережної, опори), малюється шарами землі — тоді воно ховається під дорогою моста, а не просвічує крізь неї */
+function gp(P, c, key, sh) {
+  const q = col(c), arr = bucket(ground_, key), al = q[3] === undefined ? 1 : q[3];
+  PSF = sh === undefined ? GSF : sh;
+  for (let i = 1; i < P.length - 1; i++) for (const k of [0, i, i + 1]) vtx(arr, P[k], 0, 0, q, al, 0);
+}
+function gwall(x0, y0, x1, y1, z0, z1, nx, ny, c, key) {                    /* вертикальна стіна; видно лише з боку нормалі */
+  if ((CX - x0) * nx + (CY - y0) * ny <= 0) return;
+  const P = [[x0, y0, z0], [x1, y1, z0], [x1, y1, z1], [x0, y0, z1]];
+  gp(P, c, key, faceSun(P));
+}
+function gbox(cx, cy, w, l, z0, z1, c, key) {
+  gwall(cx - w / 2, cy - l / 2, cx + w / 2, cy - l / 2, z0, z1, 0, -1, mul(c, .86), key);
+  gwall(cx - w / 2, cy + l / 2, cx + w / 2, cy + l / 2, z0, z1, 0, 1, c, key);
+  gwall(cx - w / 2, cy - l / 2, cx - w / 2, cy + l / 2, z0, z1, -1, 0, mul(c, .78), key);
+  gwall(cx + w / 2, cy - l / 2, cx + w / 2, cy + l / 2, z0, z1, 1, 0, mul(c, .92), key);
+}
+function gcyl(x, y, r, z0, z1, c, key, n = 12) {
+  for (let k = 0; k < n; k++) { const a = k * TAU / n, b = (k + 1) * TAU / n, m = (a + b) / 2; gwall(x + Math.sin(a) * r, y + Math.cos(a) * r, x + Math.sin(b) * r, y + Math.cos(b) * r, z0, z1, Math.sin(m), Math.cos(m), mul(c, .76 + .24 * Math.cos(m - .6)), key); }
+}
+function ring(x, y, r, z, c, key, n = 14) { gp(Array.from({ length: n }, (_, k) => [x + Math.sin(k * TAU / n) * r, y + Math.cos(k * TAU / n) * r, z]), c, key, GSF); }
+/* балка між двома точками (ребро арки, підвіски, зв'язки) */
+function strut(x0, y0, z0, x1, y1, z1, w, t, rgb, o) {
+  let dx = x1 - x0, dy = y1 - y0, dz = z1 - z0; const Ln = Math.hypot(dx, dy, dz); if (Ln < 1e-6) return;
+  dx /= Ln; dy /= Ln; dz /= Ln;
+  let sx = 1, sy = 0, sz = 0; if (Math.abs(dx) > .9) { sx = 0; sy = 1; }
+  const k = sx * dx + sy * dy + sz * dz; sx -= k * dx; sy -= k * dy; sz -= k * dz; const nn = Math.hypot(sx, sy, sz); sx /= nn; sy /= nn; sz /= nn;
+  const ux = dy * sz - dz * sy, uy = dz * sx - dx * sz, uz = dx * sy - dy * sx, hw = w / 2, ht = t / 2;
+  const C = (a, b, e) => [(e ? x1 : x0) + sx * a * hw + ux * b * ht, (e ? y1 : y0) + sy * a * hw + uy * b * ht, (e ? z1 : z0) + sz * a * hw + uz * b * ht];
+  const Q = [[1, 1], [-1, 1], [-1, -1], [1, -1]], SH = [1.06, .9, .8, .95];
+  for (let q = 0; q < 4; q++) { const a = Q[q], b = Q[(q + 1) % 4]; poly([C(a[0], a[1], 0), C(b[0], b[1], 0), C(b[0], b[1], 1), C(a[0], a[1], 1)], mul(rgb, SH[q]), o); }
+}
+const hwOf = i => AVV(i) ? 13.6 : 8.4;       /* півширина мосту: проспект (арка) або звичайна вулиця */
+function river(ci, mini) {
+  const yA = RJ * B + rwH(RJ) + 3, yB = (RJ + 1) * B - rwH(RJ + 1) - 3, xa = CX - 560, xb = CX + 560, sn = S.season, ice = sn === 2;
+  const wc = ice ? [206, 224, 236] : sn === 1 ? [56, 100, 124] : [42, 116, 168];
+  gp([[xa, yA, WZ], [xb, yA, WZ], [xb, yB, WZ], [xa, yB, WZ]], wc, RK.water, GSF);
+  if (!mini && !ice) {                                                           /* течія: світлі смуги пливуть уздовж річки */
+    for (let r = 0; r < 11; r++) {
+      const yy = yA + 5 + hs0(r, 3, 301) * (yB - yA - 10), sp = 1.2 + hs0(r, 1, 303) * 1.6, step = 44, base = Math.floor((CX - 230) / step) * step, sh = (S.time * sp) % step;
+      for (let q = 0; q < 12; q++) { const x = base + q * step + hs0(q, r, 302) * 16 + sh, ln = 5 + hs0(q, r, 304) * 9; gp([[x, yy, WZ], [x + ln, yy, WZ], [x + ln, yy + .35, WZ], [x, yy + .35, WZ]], [214, 238, 252, .26], RK.foam, GSF); }
+    }
+  }
+  const stone = sn === 2 ? [168, 172, 176] : [134, 130, 122];
+  for (const [y, n] of [[yA, 1], [yB, -1]]) {                                    /* кам'яні стінки набережної */
+    gwall(xa, y, xb, y, WZ, 0, 0, n, stone, RK.wall);
+    gwall(xa, y, xb, y, WZ, WZ + .7, 0, n, [74, 88, 82], RK.wall);
+    if (!mini) for (let z = WZ + 1.7; z < -.2; z += 1.3) gwall(xa, y, xb, y, z, z + .09, 0, n, mul(stone, .72), RK.wall);
+  }
+  const pv = sn === 2 ? '#d3dade' : '#aaa9a4';
+  rect(xa, RJ * B + rwH(RJ), xb, yA, pv, 0); rect(xa, yB, xb, (RJ + 1) * B - rwH(RJ + 1), pv, 0);
+  if (mini) return;
+  for (const [ys, dl] of [[yA, -1], [yB, 1]]) for (let i = ci - 3; i <= ci + 3; i++) {   /* парапет і ліхтарі набережної */
+    const x0 = i * B + hwOf(i) + .4, x1 = (i + 1) * B - hwOf(i + 1) - .4, mx = (x0 + x1) / 2; if (Math.abs(mx - CX) > 210) continue;
+    box(mx, ys + dl * .4, 0, x1 - x0, .5, 0, .55, [190, 186, 176]); box(mx, ys + dl * .4, 0, x1 - x0, .16, .55, .7, [70, 78, 90]);
+    for (let x = x0 + 8; x < x1 - 4; x += 22) if (Math.abs(x - CX) < 130) lamp(x, ys + dl * 1.4, 1, 0);
+  }
+}
+function bridge(i, mini) {
+  const cx = i * B, grand = AVV(i), hw = hwOf(i), y0 = RJ * B + rwH(RJ) + 2, y1 = (RJ + 1) * B - rwH(RJ + 1) - 2, L = y1 - y0, yc = (y0 + y1) / 2;
+  const dd = Math.hypot(cx - CX, yc - CY); if (dd > (mini ? (grand ? 200 : 110) : grand ? 340 : 190)) return;
+  const conc = [176, 173, 166], dk = [122, 120, 116];
+  /* плита проїзної частини + бічні балки */
+  gp([[cx - hw, y0, 0], [cx + hw, y0, 0], [cx + hw, y1, 0], [cx - hw, y1, 0]], [154, 153, 148], RK.deck, GSF);
+  for (const e of [-1, 1]) { gwall(cx + e * hw, y0, cx + e * hw, y1, -1.75, 0, e, 0, conc, RK.fascia); gwall(cx + e * hw, y0, cx + e * hw, y1, -2.2, -1.75, e, 0, dk, RK.fascia); }
+  /* опори в річці: пара колон і ригель */
+  const fr = grand ? [.2, .4, .6, .8] : [.34, .66], cr = grand ? 1.7 : 1.1, cxs = grand ? 6.4 : 3.5, capL = grand ? 4.6 : 3.2, capW = 2 * (hw - 1.1);
+  const ps = fr.map(f => ({ y: y0 + L * f })).sort((a, b) => Math.abs(b.y - CY) - Math.abs(a.y - CY));
+  for (const p of ps) {
+    const cs = [-cxs, cxs].sort((a, b) => Math.abs(cx + b - CX) - Math.abs(cx + a - CX));
+    for (const e of cs) { gcyl(cx + e, p.y, cr, WZ, -3.1, [168, 166, 160], RK.pier, mini ? 8 : 12); if (!mini && S.season !== 2) ring(cx + e, p.y, cr + .8, WZ + .02, [236, 247, 251, .5], RK.foam); }
+    gbox(cx, p.y, capW, capL, -3.1, -1.75, [158, 156, 150], RK.pier);
+  }
+  if (mini && !grand) return;
+  /* перила, ліхтарі та арка — звичайні 3D-об'єкти над дорогою */
+  if (grand) {
+    for (const e of [-1, 1]) { box(cx + e * 13.4, yc, 0, .4, L, 0, 1, [204, 202, 194]); box(cx + e * 13.4, yc, 0, .2, L, 1, 1.12, [60, 90, 120]); }
+    if (!mini && dd < 175) for (let y = y0 + 9; y < y1 - 4; y += 12.5) for (const e of [-1, 1]) lamp(cx + e * 11.3, y, 1, 0);
+    arch(cx, y0, y1, mini, dd);
+  }
+}
+function arch(cx, y0, y1, mini, dd) {
+  const H = 23, ya = y0 + 3, yb = y1 - 3, N = mini ? 10 : 24, xr = z => 12.9 - 3.8 * (z / H), yy = k => ya + (yb - ya) * k / N, zz = k => { const t = 2 * k / N - 1; return H * (1 - t * t); };
+  const steel = [236, 239, 244], steel2 = [206, 212, 220], rope = [130, 136, 146], t = S.time, nl = nightV;
+  for (const e of [-1, 1]) {
+    for (let k = 0; k < N; k++) strut(cx + e * xr(zz(k)), yy(k), zz(k), cx + e * xr(zz(k + 1)), yy(k + 1), zz(k + 1), 1.2, 1.6, steel);
+    for (const yEnd of [ya, yb]) box(cx + e * 12.9, yEnd + (yEnd === ya ? 1.4 : -1.4), 0, 2.6, 5.2, 0, 3.2, [196, 194, 186]);   /* п'яти арки */
+  }
+  if (mini) return;
+  for (let k = 2; k <= N - 2; k += 2) for (const e of [-1, 1]) if (dd < 260) strut(cx + e * xr(zz(k)), yy(k), zz(k), cx + e * 12.9, yy(k), .5, .15, .15, rope);   /* підвіски */
+  for (let k = 3; k <= N - 3; k += 3) {                                         /* поперечні зв'язки над проїздом */
+    const z = zz(k), w = xr(z); box(cx, yy(k), 0, 2 * w, .6, z - .3, z + .3, steel2);
+    if (k + 3 <= N - 3 && dd < 220) { const z2 = zz(k + 3), w2 = xr(z2); strut(cx - w, yy(k), z, cx + w2, yy(k + 3), z2, .3, .3, steel2); strut(cx + w, yy(k), z, cx - w2, yy(k + 3), z2, .3, .3, steel2); }
+  }
+  const km = N / 2, zm = zz(km), wm = xr(zm) - .9;                              /* табло на вершині арки */
+  box(cx, yy(km), 0, 2 * wm, .3, zm - 3.6, zm - .9, [22, 56, 96]);
+  for (const sd of [-1, 1]) decal(cx, yy(km) + sd * .17, zm - 3.4, 2 * wm - .6, 2.3, 0, sd, board('arch', '🌉 АРОЧНИЙ МІСТ', '#14406e'), { lit: .5 });
+  if (nl > .2) for (let k = 1; k < N; k++) for (const e of [-1, 1]) {            /* нічна підсвітка арки: кольорова хвиля */
+    const z = zz(k), x = cx + e * xr(z), y = yy(k), c = [150 + 90 * Math.sin(t * .9 + k * .35), 170 + 70 * Math.sin(t * 1.2 + k * .35 + 2), 235];
+    box(x, y, 0, .5, .5, z + .7, z + 1.2, c, { lit: nl });
+    if (k % 2 === 0 && dd < 200) lamp3(x, y, z + .95, 2.2, c, .75 * nl);
+  }
+}
 function world(mini, ci, cj) {
   const sn = S.season, R = mini ? 2 : 3;
   /* земля: квартали */
   for (let i = ci - R; i < ci + R; i++) for (let j = cj - R; j < cj + R; j++) {
     const x0 = i * B + RW, x1 = (i + 1) * B - RW, y0 = j * B + RW, y1 = (j + 1) * B - RW;
+    if (j === RJ) continue;                                    /* тут річка: малюється в river() */
     rect(x0, y0, x1, y1, sn === 2 ? '#d3dade' : '#aaa9a4', 0);
     if (isMall(i, j)) continue;
     if (isWater(i, j)) lake(x0 + 4.5, y0 + 4.5, x1 - 4.5, y1 - 4.5, i, j);
     else rect(x0 + 6.5, y0 + 6.5, x1 - 6.5, y1 - 6.5, sn === 2 ? '#eef3f6' : sn === 1 ? '#8f8238' : '#558f47', .004);
   }
   const rc = sn === 2 ? '#6b6f78' : raining() ? '#34373e' : '#4b4b50';
+  if (Math.abs(CY - (RJ + .5) * B) < (mini ? 200 : 340)) {              /* річка та мости */
+    river(ci, mini); const bl = []; for (let i = ci - R; i <= ci + R; i++) bl.push(i); bl.sort((a, b) => Math.abs(b * B - CX) - Math.abs(a * B - CX)); for (const i of bl) bridge(i, mini);
+  }
   for (let i = ci - R; i <= ci + R; i++) rect(i * B - rwV(i), CY - 380, i * B + rwV(i), CY + 380, rc, .018);
   for (let j = cj - R; j <= cj + R; j++) rect(CX - 380, j * B - rwH(j), CX + 380, j * B + rwH(j), rc, .018);
   /* будівлі */
@@ -1766,7 +1890,7 @@ function street(i, j) {
     const ns = Math.ceil(aw / 1.3); for (let s = -ns; s < ns; s++) flat([P(cw + 2, s * 1.3 + .1), P(cw + 2, s * 1.3 + 1.1), P(cw + 5.5, s * 1.3 + 1.1), P(cw + 5.5, s * 1.3 + .1)], '#e8e8e8');
   }
   if (!tun) {
-    if (segKind(cx, cy + 60) === 'bridge' && dd < 180) { const by0 = cy + rwH(j) + 2, by1 = cy + B - rwH(j + 1) - 2; for (const e of [-1, 1]) { const x = cx + e * (rwV(i) + .5); box(x, (by0 + by1) / 2, 0, .35, by1 - by0, 0, .35, [205, 200, 190]); box(x, (by0 + by1) / 2, 0, .2, by1 - by0, 1, 1.15, [60, 90, 110]); for (let y = by0; y <= by1; y += 2.5) if (Math.abs(y - CY) < 90) box(x, y, 0, .14, .14, .3, 1.05, [60, 90, 110]); for (let y = by0; y <= by1; y += 24.5) { box(x, y, 0, .7, .7, 0, 2, [212, 206, 194]); lamp(x, y, 1, 0); } } }
+    if (segKind(cx, cy + 60) === 'bridge' && dd < 180) { const by0 = cy + rwH(j) + 2, by1 = cy + B - rwH(j + 1) - 2; for (const e of [-1, 1]) { const x = cx + e * (rwV(i) + .5); box(x, (by0 + by1) / 2, 0, .35, by1 - by0, 0, .35, [205, 200, 190]); box(x, (by0 + by1) / 2, 0, .2, by1 - by0, 1, 1.15, [60, 90, 110]); for (let y = by0; y <= by1; y += 2.5) if (Math.abs(y - CY) < 90) box(x, y, 0, .14, .14, .3, 1.05, [60, 90, 110]); for (let y = by0; y <= by1; y += 24.5) { box(x, y, 0, .7, .7, 0, 2, [212, 206, 194]); if (!AVV(i)) lamp(x, y, 1, 0); } } }
     if (hs(i, j, 50) > .9) { signB('works', cx + RW + 1.2, cy + 28); signB('limit30', cx + RW + 1.2, cy + 34); signB('works', cx - RW - 1.2, cy + 94); signB('limit30', cx - RW - 1.2, cy + 88); }
     if (hs(i, j, 31) > .8) { const x = cx + RW + 1.9; box(x + .7, cy + 52, 0, .1, 4, 0, 2.3, [150, 190, 210], { a: .55 }); box(x, cy + 52, 0, 1.7, 4.3, 2.35, 2.5, [40, 110, 170]); for (const e of [-1.9, 1.9]) box(x + .65, cy + 52 + e, 0, .12, .12, 0, 2.4, [60, 64, 72]); bench(x + .25, cy + 52, -1); signB('bus', cx + RW + .8, cy + 47); }
     if (hs(i, j, 60) > .8) { for (const yy of [73.2, 82]) rect(cx + RW + .8, cy + yy, cx + RW + 3.2, cy + yy + .15, '#fff', .04); rect(cx + RW + .8, cy + 73.2, cx + RW + .95, cy + 82.15, '#fff', .04); rect(cx + RW, cy + 66, cx + RW + 3.6, cy + 90, '#44464c', .02); signB('parking', cx + RW + .8, cy + 66); }
@@ -2392,7 +2516,7 @@ const SITS = [
   ['dawn', '🌅 Світанок'], ['noon', '☀️ Ясний день'], ['sunset', '🌇 Захід сонця'], ['stars', '🌙 Зоряна ніч і місяць'], ['rainy', '🌧 Дощ, хмари й калюжі'], ['dirt', '🟤 Ґрунтовка: пил з-під коліс'],
   ['par', '🅿️ Екзамен: паралельна парковка'], ['bay', '🅿️ Екзамен: заднім ходом між авто'], ['round', '↻ Кругове перехрестя'], ['tram', '🚋 Трамвай і зупинка'],
   ['works', '🚧 Дорожні роботи'], ['sbus', '🚌 Шкільний автобус'], ['bikes', '🚲 Велосипедист і самокат'], ['jam', '🚗 Пробка і аварія'],
-  ['police', '👮 Поліція: документи'], ['avenue', '🛣 Проспект на 4 смуги'], ['rush', '🚦 Година пік і затор'], ['tunnel', '🚇 Тунель'], ['bridge', '🌉 Міст'], ['tow', '🚛 Евакуатор після ДТП'], ['broke', '🔧 Зламане авто з аварійкою'], ['sto', '🔧 СТО (ремонт)'], ['gas', '⛽ АЗС'],
+  ['police', '👮 Поліція: документи'], ['avenue', '🛣 Проспект на 4 смуги'], ['rush', '🚦 Година пік і затор'], ['tunnel', '🚇 Тунель'], ['bridge', '🌉 Великий міст-арка'], ['bridgeN', '🌃 Міст-арка вночі'], ['tow', '🚛 Евакуатор після ДТП'], ['broke', '🔧 Зламане авто з аварійкою'], ['sto', '🔧 СТО (ремонт)'], ['gas', '⛽ АЗС'],
   ['mall0', '🛍 ТРЦ «Лазур»: тісні місця'], ['mall1', '🏛 Пасаж «Сонячний»: коса'], ['mall2', '🌃 ТРЦ «Квант»: колони'], ['mall3', '🌳 Екомол «Каштан»: паралельна'], ['normal', '🏢 Житлові квартали (6 і 9 поверхів)'], ['door', '🚪 Несподіванка: дверцята'], ['brake', '🛑 Різке гальмування попереду'],
   ['center', '🏙 Центр'], ['private', '🏡 Приватний сектор'], ['industry', '🏭 Промзона'], ['water', '🌊 Набережна']
 ];
@@ -2413,7 +2537,7 @@ function goSit(id) {
   else if (id === 'broke') at(quiet, (cx, cy) => { north(cx, cy + 20); const q = mkCar(rnd_([0, 1, 12, 15, 17, 19]), cx + LN + .7, cy + 62, 0, { cr: true }); wreck(q, 'broke'); q.towAt = S.time + 25; toast('🔧 Зламане авто: аварійка, відкритий капот, водій поруч. Об’їдь із лівим поворотником (Q)'); });
   else if (id === 'police') at(quiet, (cx, cy) => { north(cx, cy + 15); const x = cx + RW + .8, y = cy + 62; S.pol = { x, y, done: false, car: { ty: 7, w: 1.85, l: 4.6, col: [235, 235, 240], x: x + 1.8, y: y + 7, h: 0, brake: false, dmg: 0 } }; toast('👮 Інспектор показує жезлом: зупинись біля нього!', 'bad'); });
   else if (id === 'tunnel') at((i, j) => hs(i, j, 22) > .93 && !railB(i, j - 1) && !railB(i, j) && !tunB(i - 1, j - 1) && !(hs(i, j - 1, 50) > .9), (cx, cy) => north(cx, cy - 24));
-  else if (id === 'bridge') at((i, j) => isWater(i - 1, j) && isWater(i, j) && clean(i, j) && clean(i, j - 1), (cx, cy) => north(cx, cy - 24));
+  else if (id === 'bridge' || id === 'bridgeN') at((i, j) => AVV(i) && j === RJ, (cx, cy) => { tp(cx + LOUT, cy - 46, 0); if (id === 'bridge') { setTime(110, 0); toast('🌉 Великий арковий міст: 4 смуги, опори в річці. Обгін і зупинка заборонені'); } else { setTime(262, 0); toast('🌃 Арка підсвічена. Увімкни фари (L)'); } });
   else if (SKYSIT[id]) at((i, j) => dist_(i, j) === 'private' && !AVH(j) && quiet(i, j) && clean(i, j) && !(hs(j, 0, 30) > .72) && !dirtSeg(false, i, j) && !dirtSeg(false, i - 1, j) && !dirtSeg(true, i, j), (cx, cy) => { const q = SKYSIT[id]; if (id === 'dawn') tp(cx + 20, cy - LN, PI / 2); else if (id === 'sunset') tp(cx + 100, cy + LN, -PI / 2); else north(cx, cy + 22); setTime(q[0], q[1]); S.wet = q[2]; toast(q[3]); });
   else if (id === 'dirt') at((i, j) => dirtSeg(true, i, j), (cx, cy) => { north(cx, cy + SL + 3); setTime(70, 0); S.wet = 0; toast('🟤 Ґрунтовка: розженись і подивись у дзеркала або натисни F'); });
   else if (id.startsWith('mall')) at((i, j) => isMall(i, j) && mallType(i, j) === +id[4], (cx, cy, i, j) => goMall(i, j));
