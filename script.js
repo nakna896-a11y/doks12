@@ -3,7 +3,12 @@ const $ = id => document.getElementById(id), sc = $('scene'), g = sc.getContext(
 const B = 120, RW = 7, LN = 3.5, SL = 13, TAU = Math.PI * 2, PI = Math.PI;
 const S = { mode: 'auto', ag: 'D', on: false, run: false, paused: false, x: LN, y: -70, h: 0, px: LN, py: -70, speed: 0, steer: 0, rpm: 0, gear: 0, clutch: 0, hb: false, belt: false, sL: false, sR: false, haz: false, lights: false, wipers: false, horn: false, score: 100, time: 0, blink: 0, shake: 0, flash: 0, lastL: -99, tSp: 0, tLane: 0, minSp: 99, inZ: false, ent: null };
 const keys = {}, cars = [], parts = [], peds = [], cd = {}, done = {};
-const CARS = [{ n: 'Мала', ty: 1, col: [60, 140, 220], acc: 1.3, w: 1.65, l: 3.6, wb: 2.4, st: .75, fuel: 35, cons: .8, ch: 1.1 }, { n: 'Седан', ty: 0, col: [200, 60, 60], acc: 1, w: 1.8, l: 4.5, wb: 2.7, st: .6, fuel: 50, cons: 1, ch: 1.2 }, { n: 'Джип', ty: 2, col: [60, 90, 60], acc: .8, w: 1.95, l: 4.7, wb: 2.9, st: .5, fuel: 70, cons: 1.5, ch: 1.5 }];
+const CARS = [{ n: 'Мала', ty: 1, col: [60, 140, 220], acc: 1.3, w: 1.65, l: 3.6, wb: 2.4, st: .75, fuel: 35, cons: .8, ch: 1.1 }, { n: 'Седан', ty: 0, col: [200, 60, 60], acc: 1, w: 1.8, l: 4.5, wb: 2.7, st: .6, fuel: 50, cons: 1, ch: 1.2 }, { n: 'Джип', ty: 2, col: [60, 90, 60], acc: .8, w: 1.95, l: 4.7, wb: 2.9, st: .5, fuel: 70, cons: 1.5, ch: 1.5 },
+  { n: 'Спорткар', ty: 16, col: [210, 30, 30], acc: 1.7, w: 1.9, l: 4.4, wb: 2.6, st: .55, fuel: 55, cons: 1.9, ch: .95 },
+  { n: 'Кросовер', ty: 15, col: [40, 90, 160], acc: 1, w: 1.9, l: 4.6, wb: 2.75, st: .55, fuel: 60, cons: 1.3, ch: 1.35 },
+  { n: 'Пікап', ty: 14, col: [70, 75, 80], acc: .9, w: 2, l: 5.3, wb: 3.2, st: .5, fuel: 80, cons: 1.7, ch: 1.55 },
+  { n: 'Класика', ty: 19, col: [200, 190, 160], acc: .75, w: 1.62, l: 4.1, wb: 2.45, st: .65, fuel: 39, cons: .9, ch: 1.15 }];
+const CARS0 = CARS.map(q => q.col);
 Object.assign(S, { car: CARS[1], fuel: 50, high: false, dazzle: 0, nextAmb: 50, nextJ: 15, nextP: 1, ambSp: 0, lim: 50 });
 Object.assign(S, { view: 0, dmg: 0, season: 0, revT: -99, nextAcc: 100, nextPol: 140, pol: null, lastFine: 0, lph: false, k0: null });
 const trams = [], birds = [], STAT = []; let TP = [];
@@ -22,9 +27,21 @@ const K = { 1: 130, 2: 75, 3: 52, 4: 39, 5: 31, R: 110 }, AC_ = { 1: 14, 2: 9, 3
 const angd = (a, b) => ((a - b + PI) % TAU + TAU) % TAU - PI;
 /* типи авто: w,l,b(верх кузова),t(верх кабіни),a,c(частка довжини кабіни),v(швидкість м/с) */
 const TY = [{ w: 1.8, l: 4.5, b: .95, t: 1.45, a: .2, c: .7, v: 12 }, { w: 1.75, l: 3.9, b: .95, t: 1.5, a: .12, c: .92, v: 12 }, { w: 1.95, l: 4.7, b: 1.15, t: 1.8, a: .1, c: .92, v: 11 }, { w: 2, l: 5.3, b: 2.1, t: 0, v: 10 }, { w: 2.5, l: 11, b: 3.1, t: 0, v: 7 }, { w: 2.4, l: 8, b: 3.2, t: 0, v: 7.5 }, { w: 1.8, l: 4.5, b: .95, t: 1.45, a: .2, c: .7, v: 13, taxi: 1 }, { w: 1.85, l: 4.6, b: .95, t: 1.45, a: .2, c: .7, v: 13, police: 1 }];
-const TPICK = [0, 0, 0, 1, 1, 2, 2, 3, 4, 5, 6, 7];
+const TPICK = [0, 0, 1, 12, 12, 13, 14, 15, 15, 16, 17, 18, 19, 20, 20, 2, 2, 3, 21, 4, 5, 6, 7];
+const PKT = [0, 1, 2, 12, 15, 19, 18, 16];
+const isPass = ty => ty < 3 || ty === 6 || ty > 11 && ty < 20;
 TY.push({ w: 2.1, l: 5.6, b: 2.2, t: 0, v: 17, amb: 1 }, { w: 2.5, l: 11, b: 3.1, t: 0, v: 7, sbus: 1 }, { w: .6, l: 1.7, b: 1, t: 0, v: 5, cyc: 1 }, { w: .6, l: 1.2, b: 1, t: 0, v: 5.5, cyc: 1, sco: 1 });
-const COLS = [[190, 40, 40], [40, 100, 190], [230, 200, 50], [225, 225, 225], [50, 150, 80], [60, 60, 70], [150, 80, 170], [230, 130, 40]];
+TY.push({ w: 1.72, l: 3.85, b: .92, t: 1.46, a: .1, c: .95, v: 12, m: 'hb' },      /* 12 хетчбек */
+  { w: 1.92, l: 4.9, b: 1.2, t: 1.9, a: .08, c: .93, v: 11, m: 'mv' },              /* 13 мінівен */
+  { w: 2, l: 5.4, b: 1.15, t: 1.85, a: .42, c: .82, v: 11.5, m: 'pk' },             /* 14 пікап */
+  { w: 1.92, l: 4.7, b: 1.2, t: 1.8, a: .08, c: .86, v: 12.5, m: 'suv' },           /* 15 кросовер */
+  { w: 1.9, l: 4.4, b: .78, t: 1.2, a: .3, c: .7, v: 15, m: 'sp' },                 /* 16 спорткар */
+  { w: 1.8, l: 4.8, b: .95, t: 1.5, a: .06, c: .78, v: 12, m: 'wg' },               /* 17 універсал */
+  { w: 1.9, l: 5, b: 1, t: 1.5, a: .2, c: .72, v: 13, m: 'ex' },                    /* 18 бізнес-седан */
+  { w: 1.62, l: 4.1, b: .9, t: 1.5, a: .15, c: .75, v: 10.5, m: 'cl' },             /* 19 «класика» */
+  { w: 2, l: 6.2, b: 2.3, t: 0, v: 10.5, m: 'mini' },                               /* 20 маршрутка */
+  { w: 2, l: 5.5, b: 2.2, t: 0, v: 10, m: 'van' });                                 /* 21 фургон */
+const COLS = [[190, 40, 40], [40, 100, 190], [230, 200, 50], [225, 225, 225], [50, 150, 80], [60, 60, 70], [150, 80, 170], [230, 130, 40], [28, 28, 32], [150, 155, 160], [20, 40, 90], [110, 20, 35], [200, 190, 165], [30, 120, 125], [210, 160, 40], [120, 170, 50]];
 const BCOLS = [[200, 185, 150], [190, 130, 110], [160, 175, 195], [215, 215, 205], [150, 150, 160]];
 
 /* ---------- правила міста ---------- */
@@ -200,7 +217,7 @@ function newCar(first) {
     if (cars.some(o => Math.hypot(o.x - x, o.y - y) < (av ? 11 : 16))) continue;
     const ty = cyc ? (Math.random() < .4 ? 11 : 10) : Math.random() < .06 ? 9 : TPICK[Math.random() * TPICK.length | 0], T = TY[ty];
     const nx = dir > 0 ? Math.ceil(p / B) : Math.floor(p / B);
-    cars.push({ ty, cyc: !!T.cyc, sbus: !!T.sbus, w: T.w, l: T.l, col: COLS[Math.random() * COLS.length | 0], cv: T.v + Math.random() * 2, x, y, h: ax === 'v' ? (dir > 0 ? 0 : PI) : (dir > 0 ? PI / 2 : -PI / 2), v: 0, axis: ax, dir, L, ni: ax === 'v' ? idx : nx, nj: ax === 'v' ? nx : idx, mode: 'lane', plan: pick(), go: false, wt: 0, ln, agg: !cyc && ty < 8 && Math.random() < (rushHour() ? .32 : .18), nosig: Math.random() < .25 });
+    cars.push({ ty, cyc: !!T.cyc, sbus: !!T.sbus, w: T.w, l: T.l, col: COLS[Math.random() * COLS.length | 0], cv: T.v + Math.random() * 2, x, y, h: ax === 'v' ? (dir > 0 ? 0 : PI) : (dir > 0 ? PI / 2 : -PI / 2), v: 0, axis: ax, dir, L, ni: ax === 'v' ? idx : nx, nj: ax === 'v' ? nx : idx, mode: 'lane', plan: pick(), go: false, wt: 0, ln, agg: !cyc && isPass(ty) && Math.random() < (rushHour() ? .32 : .18), nosig: Math.random() < .25 });
     return;
   }
 }
@@ -224,8 +241,8 @@ function buildStatics() {
     if (isMall(i, j)) mallCars(i, j);
     if (hs(i, j, 22) > .93) continue;
     if (hs(i, j, 50) > .9) for (let k = 0; k < 6; k++) STAT.push({ x: cx + 3.5, y: cy + 47.5 + 5 * k, h: 0, l: 5, w: 3.2, ob: 1, v: 0 });
-    if (hs(i, j, 1) > .6) for (const k of [0, 2]) STAT.push({ x: cx + RW + 3.5, y: cy + 25 + 3.25 * k + 1.625, h: PI / 2, l: 4.4, w: 1.8, v: 0, ty: (i + j + k) % 4 ? 0 : 1, col: COLS[((i * 3 + j + k) % 8 + 8) % 8], brake: false, dmg: 0 });
-    if (hs(i, j, 60) > .8) for (const y of [71.5, 83.8]) STAT.push({ x: cx + RW + 2.2, y: cy + y, h: 0, l: 4.5, w: 1.8, v: 0, ty: 0, col: COLS[((i + j + (y | 0)) % 8 + 8) % 8], brake: false, dmg: 0 });
+    if (hs(i, j, 1) > .6) for (const k of [0, 2]) STAT.push({ x: cx + RW + 3.5, y: cy + 25 + 3.25 * k + 1.625, h: PI / 2, l: 4.4, w: 1.8, v: 0, ty: PKT[((i * 3 + j * 5 + k * 7) % 8 + 8) % 8], col: COLS[((i * 3 + j + k) % 16 + 16) % 16], brake: false, dmg: 0 });
+    if (hs(i, j, 60) > .8) for (const y of [71.5, 83.8]) STAT.push({ x: cx + RW + 2.2, y: cy + y, h: 0, l: 4.5, w: 1.8, v: 0, ty: PKT[((i + j * 3 + (y | 0)) % 8 + 8) % 8], col: COLS[((i + j + (y | 0)) % 16 + 16) % 16], brake: false, dmg: 0 });
   }
 }
 function roadAhead(d) {
@@ -235,7 +252,7 @@ function roadAhead(d) {
 }
 function spawnAccident() {
   const r = roadAhead(170); if (!r) return false; const { ax, dir, idx, p } = r, L = laneOf(ax, dir, idx), nx = dir > 0 ? Math.ceil(p / B) : Math.floor(p / B);
-  const mk = (q, ty) => { const pp = p + dir * q, x = ax === 'v' ? L : pp, y = ax === 'v' ? pp : L; return { ty, w: TY[ty].w, l: TY[ty].l, col: COLS[Math.random() * 8 | 0], cv: 0, x, y, h: (ax === 'v' ? (dir > 0 ? 0 : PI) : (dir > 0 ? PI / 2 : -PI / 2)) + (Math.random() - .5) * .7, v: 0, axis: ax, dir, L, ni: ax === 'v' ? idx : nx, nj: ax === 'v' ? nx : idx, mode: 'lane', plan: 's', go: false, wt: 0, cr: true, crt: 60, ln: 1 }; };
+  const mk = (q, ty) => { const pp = p + dir * q, x = ax === 'v' ? L : pp, y = ax === 'v' ? pp : L; return { ty, w: TY[ty].w, l: TY[ty].l, col: COLS[Math.random() * COLS.length | 0], cv: 0, x, y, h: (ax === 'v' ? (dir > 0 ? 0 : PI) : (dir > 0 ? PI / 2 : -PI / 2)) + (Math.random() - .5) * .7, v: 0, axis: ax, dir, L, ni: ax === 'v' ? idx : nx, nj: ax === 'v' ? nx : idx, mode: 'lane', plan: 's', go: false, wt: 0, cr: true, crt: 60, ln: 1 }; };
   cars.push(mk(0, 0), mk(6, 2)); toast('🚧 ДТП попереду! Об’їдь із лівим поворотником (Q)', 'bad'); return true;
 }
 function spawnPol() {
@@ -371,7 +388,7 @@ function laneAI(c, dt, veh, lead, lf, rd) {
     if (c.plan === 'r' && ds < 90) want = 1; else if (c.plan === 'l' && ds < 90) want = 0;
     else if (lead && !lead.ped && lf < 24 && (lead.v || 0) < (c.cv + 4) * .7) want = 1 - c.ln;       /* об'їзд повільного */
     else if (!c.agg && c.ln === 0 && !lead && Math.random() < dt * .06) want = 1;                     /* повертається праворуч */
-    else if (c.agg && ds > 25 && Math.random() < dt * .3) want = 1 - c.ln;                            /* «шашки» */
+    else if (c.agg && ds > 25 && Math.random() < dt * .55) want = 1 - c.ln;                            /* «шашки» */
     const solid = ds < 22 && ds > -3;
     if (c.plan !== 's' && want !== c.ln && (c.plan === 'r' ? 1 : 0) === want && (solid && !c.agg || ds < 5)) { c.plan = 's'; want = c.ln; }   /* не встиг зайняти потрібну смугу — їде прямо */
     if (want !== c.ln && (!solid || c.agg && Math.random() < dt * 1.5) && (c.lcT || 0) < S.time) {
@@ -396,30 +413,70 @@ function avLane() {
   if (AVH(j) && Math.abs(dy) < RA && Math.abs(dx) > rwV(i) && Math.abs(Math.sin(S.h)) > .8) { const dir = Math.sign(Math.sin(S.h)), ni = dir > 0 ? (dx < 0 ? i : i + 1) : (dx > 0 ? i : i - 1); return { ax: 'h', idx: j, dir, lat: dy, side: -Math.sign(dy) * dir, ln: Math.abs(dy) > LDIV ? 1 : 0, ahead: (ni * B - S.x) * dir, sl: slOf(ni, j, 'h') }; }
   return null;
 }
-function carCap() { if (EX) return 0; if (S.jam) return 38; const i = Math.round(S.x / B), j = Math.round(S.y / B); let near = false; for (let d = -1; d <= 1; d++) { if (AVV(i + d) && Math.abs(S.x - (i + d) * B) < 75) near = true; if (AVH(j + d) && Math.abs(S.y - (j + d) * B) < 75) near = true; } return near ? (rushHour() ? 34 : 25) : 15; }
-function startJam(a, quiet_) {
-  S.jam = { ax: a.ax, idx: a.idx, dir: a.dir, until: S.time + 55 + Math.random() * 45 };
-  const along = a.ax === 'v' ? S.y : S.x, hd = a.ax === 'v' ? (a.dir > 0 ? 0 : PI) : (a.dir > 0 ? PI / 2 : -PI / 2);
-  const crash = Math.random() < .35; let n = 0;
-  for (const ln of [0, 1]) for (let f = -70; f < 165; f += 6.6 + Math.random() * 2.2) {
-    if (Math.abs(f) < 9) continue; const pp = along + a.dir * f, m = ((pp % B) + B) % B; if (Math.min(m, B - m) < 24) continue;
-    const L = laneOf(a.ax, a.dir, a.idx, ln), x = a.ax === 'v' ? L : pp, y = a.ax === 'v' ? pp : L;
-    if (cars.some(o => Math.hypot(o.x - x, o.y - y) < 5.5) || cars.length > 38) continue;
-    const ty = TPICK[Math.random() * TPICK.length | 0], c = mkCar(ty, x, y, hd, { col: rnd_(COLS), cv: TY[ty].v + Math.random() * 2, ln, plan: pick(), agg: Math.random() < .3, nosig: Math.random() < .3 }); c.v = 1; n++;
+function carCap() { if (EX) return 0; return S.jam ? 22 : 15; }   /* ліміт для звичайних вулиць; проспекти мають свій — avCap() */
+/* ---------- v11: шалений рух на проспектах ---------- */
+const isNight = () => tod() > SUNSET - 12;
+function avList(maxLat) {
+  const ci = Math.round(S.x / B), cj = Math.round(S.y / B), L = [];
+  for (let d = -3; d <= 3; d++) {
+    if (AVV(ci + d)) { const lat = Math.abs(S.x - (ci + d) * B); if (lat < maxLat) L.push({ ax: 'v', idx: ci + d, lat }); }
+    if (AVH(cj + d)) { const lat = Math.abs(S.y - (cj + d) * B); if (lat < maxLat) L.push({ ax: 'h', idx: cj + d, lat }); }
   }
-  if (crash) { const pp = along + a.dir * 175, L = laneOf(a.ax, a.dir, a.idx, 1), m = ((pp % B) + B) % B; if (Math.min(m, B - m) > 24) { const x = a.ax === 'v' ? L : pp, y = a.ax === 'v' ? pp : L; mkCar(0, x, y, hd + .4, { cr: true, crt: 70, ln: 1 }); mkCar(2, a.ax === 'v' ? x : x + a.dir * 6, a.ax === 'v' ? y + a.dir * 6 : y, hd - .5, { cr: true, crt: 70, ln: 1 }); } }
-  if (!quiet_) { toast(crash ? '🚗🚗🚗 Затор: попереду ДТП у правій смузі! Тримай дистанцію' : '🚗🚗🚗 Затор на проспекті! Тримай дистанцію, не «шашкуй»', 'bad'); showQuiz('jam'); }
+  return L;
+}
+function avCount() { let n = 0; for (const c of cars) if (c.mode === 'lane' && !c.cyc && isAv(c.axis, c.axis === 'v' ? c.ni : c.nj)) n++; return n; }
+function avCap() {
+  if (EX || !avList(210).length) return 0;
+  let n = rushHour() ? 80 : isNight() ? 68 : 60;
+  if (S.jam) n += 24;
+  return n;
+}
+function newAvCar(fill) {
+  const AL = avList(210); if (!AL.length) return;
+  for (let t = 0; t < 12; t++) {
+    const a = rnd_(AL), dir = Math.random() < .5 ? 1 : -1, along = a.ax === 'v' ? S.y : S.x;
+    const p = along + (Math.random() < .5 ? -1 : 1) * ((fill ? 55 : 120) + Math.random() * (fill ? 250 : 190)), m = ((p % B) + B) % B;
+    if (Math.min(m, B - m) < 30) continue;
+    const ln = Math.random() < .5 ? 0 : 1, Lc = laneOf(a.ax, dir, a.idx, ln), x = a.ax === 'v' ? Lc : p, y = a.ax === 'v' ? p : Lc;
+    const dd = Math.hypot(x - S.x, y - S.y); if (dd < 45) continue;
+    if (fill && dd < 110 && (x - S.x) * Math.sin(S.h) + (y - S.y) * Math.cos(S.h) > 0) continue;      /* не «з нічого» просто перед носом */
+    if (cars.some(o => Math.hypot(o.x - x, o.y - y) < 10 || (Math.abs((a.ax === 'v' ? o.x : o.y) - Lc) < 2.4 && Math.abs((a.ax === 'v' ? o.y : o.x) - p) < 22))) continue;
+    const ty = TPICK[Math.random() * TPICK.length | 0], T = TY[ty], fastTy = isPass(ty);
+    const agg = fastTy && Math.random() < (rushHour() ? .45 : isNight() ? .5 : .38);
+    const cv = T.v + 1 + Math.random() * 3 + (agg ? 3 + Math.random() * 5.5 : 0);
+    const nx = dir > 0 ? Math.ceil(p / B) : Math.floor(p / B);
+    cars.push({ ty, cyc: false, sbus: false, w: T.w, l: T.l, col: rnd_(COLS), cv, x, y, h: a.ax === 'v' ? (dir > 0 ? 0 : PI) : (dir > 0 ? PI / 2 : -PI / 2), v: cv + 2, axis: a.ax, dir, L: Lc, ni: a.ax === 'v' ? a.idx : nx, nj: a.ax === 'v' ? nx : a.idx, mode: 'lane', plan: pick(), go: false, wt: 0, ln, agg, nosig: agg ? Math.random() < .55 : Math.random() < .2 });
+    return;
+  }
+}
+const jamGap = r => (r ? 18 : 38) + Math.random() * (r ? 35 : 55);
+function startJam(a, quiet_) {
+  const both = Math.random() < .45;
+  S.jam = { ax: a.ax, idx: a.idx, dir: a.dir, dirs: both ? [a.dir, -a.dir] : [a.dir], until: S.time + 60 + Math.random() * 55 };
+  const along = a.ax === 'v' ? S.y : S.x;
+  const crash = Math.random() < .4; let n = 0;
+  for (const d2 of S.jam.dirs) {
+    const hd = a.ax === 'v' ? (d2 > 0 ? 0 : PI) : (d2 > 0 ? PI / 2 : -PI / 2);
+    for (const ln of [0, 1]) for (let f = d2 === a.dir ? -80 : 15; f < (d2 === a.dir ? 240 : 230); f += 6.6 + Math.random() * 2.2) {
+      if (d2 === a.dir && Math.abs(f) < 9) continue; const pp = along + a.dir * f, m = ((pp % B) + B) % B; if (Math.min(m, B - m) < 24) continue;
+      const L = laneOf(a.ax, d2, a.idx, ln), x = a.ax === 'v' ? L : pp, y = a.ax === 'v' ? pp : L;
+      if (cars.some(o => Math.hypot(o.x - x, o.y - y) < 5.5) || cars.length > 130) continue;
+      const ty = TPICK[Math.random() * TPICK.length | 0], c = mkCar(ty, x, y, hd, { col: rnd_(COLS), cv: TY[ty].v + Math.random() * 2, ln, plan: pick(), agg: Math.random() < .3, nosig: Math.random() < .3 }); c.v = 1; n++;
+    }
+  }
+  if (crash) { const pp = along + a.dir * 250, L = laneOf(a.ax, a.dir, a.idx, 1), m = ((pp % B) + B) % B; if (Math.min(m, B - m) > 24) { const x = a.ax === 'v' ? L : pp, y = a.ax === 'v' ? pp : L; mkCar(0, x, y, (a.ax === 'v' ? (a.dir > 0 ? 0 : PI) : (a.dir > 0 ? PI / 2 : -PI / 2)) + .4, { cr: true, crt: 70, ln: 1 }); mkCar(2, a.ax === 'v' ? x : x + a.dir * 6, a.ax === 'v' ? y + a.dir * 6 : y, (a.ax === 'v' ? (a.dir > 0 ? 0 : PI) : (a.dir > 0 ? PI / 2 : -PI / 2)) - .5, { cr: true, crt: 70, ln: 1 }); } }
+  if (!quiet_) { toast(crash ? '🚗🚗🚗 Затор: попереду ДТП у правій смузі! Тримай дистанцію' : both ? '🚗🚗🚗 Затор на проспекті в обидва боки! Тримай дистанцію, не «шашкуй»' : '🚗🚗🚗 Затор на проспекті! Тримай дистанцію, не «шашкуй»', 'bad'); S.jamN = (S.jamN || 0) + 1; if (S.jamN === 1 || Math.random() < .25) showQuiz('jam'); }
 }
 function jamStep(dt) {
   if (EX) return;
   const r = rushHour(); if (r !== S.rushOn) { S.rushOn = r; if (r && S.time > 5) toast('🚦 Година пік! На проспектах щільний рух і затори'); }
-  if (S.jam && S.time > S.jam.until) { const a = avLane(); if (a && a.ax === S.jam.ax && a.idx === S.jam.idx) toast('🟢 Затор розсмоктався — рух відновлюється', 'ok'); S.jam = null; S.nextJam = S.time + (r ? 60 : 110) + Math.random() * 90; }
+  if (S.jam && S.time > S.jam.until) { const a = avLane(); if (a && a.ax === S.jam.ax && a.idx === S.jam.idx) toast('🟢 Затор розсмоктався — рух відновлюється', 'ok'); S.jam = null; S.nextJam = S.time + jamGap(r); }
   if (S.jam) {
     const ax = S.jam.ax, idx = S.jam.idx;
-    if (Math.abs((ax === 'v' ? S.x : S.y) - idx * B) > 260) S.jam = null;
+    if (Math.abs((ax === 'v' ? S.x : S.y) - idx * B) > 300) S.jam = null;
     else if (Math.random() < dt * .7) { const c = rnd_(cars.filter(c => c.v < 1 && !c.cr && Math.hypot(c.x - S.x, c.y - S.y) < 70) || []); if (c) honk(c.x, c.y); }
   }
-  if (!S.jam && S.time > (S.nextJam || 50)) { const a = avLane(); if (a && a.side > 0 && Math.abs(S.speed) > 10) startJam(a); else S.nextJam = S.time + 4; }
+  if (!S.jam && S.time > (S.nextJam || 25)) { const a = avLane(); if (a && a.side > 0 && Math.abs(S.speed) > 10) startJam(a); else S.nextJam = S.time + 4; }
 }
 function startTurn(c) {
   const cx = c.ni * B, cy = c.nj * B, nh = c.plan === 's' ? c.h : c.h + (c.plan === 'r' ? PI / 2 : -PI / 2);
@@ -441,7 +498,7 @@ function aiStep(c, dt, veh) {
   if (c.cr) { c.crt -= dt; if (Math.random() < dt * 8) parts.push({ x: c.x, y: c.y, z: 1, vx: 0, vy: 0, vz: 1.3, l: 2, m: 2.5, s: false }); return; }
   const road = c.axis === 'v' ? c.ni : c.nj, onAv = c.mode === 'lane' && isAv(c.axis, road);
   let vt = c.cv + (onAv && !c.cyc && !c.jam && !c.sbus && !c.amb && !(c.panic !== undefined) ? 4 : 0) + (c.agg && !c.jam ? 3.5 : 0), stop = false, blockP = false;
-  if (S.jam && c.mode === 'lane' && !c.amb && c.axis === S.jam.ax && road === S.jam.idx && c.dir === S.jam.dir) vt = Math.min(vt, jamV(c));
+  if (S.jam && c.mode === 'lane' && !c.amb && c.axis === S.jam.ax && road === S.jam.idx && S.jam.dirs.includes(c.dir)) vt = Math.min(vt, jamV(c));
   if (c.panic !== undefined) { if (c.panic > 0) c.panic -= dt; else if (c.stopFor > 0) { if (!c.warned) { c.warned = 1; toast('🛑 Авто попереду різко гальмує!', 'bad'); noise(.5, 1500, .14); } c.stopFor -= dt; c.v = Math.max(0, c.v - 7.5 * dt); c.brake = true; if (c.axis === 'v') c.y += c.dir * c.v * dt; else c.x += c.dir * c.v * dt; return; } else delete c.panic; } c.stk = c.v < .3 ? (c.stk || 0) + dt : 0;
   const fx = Math.sin(c.h), fy = Math.cos(c.h), rx = Math.cos(c.h), ry = -Math.sin(c.h);
   let lead = null, lf = 99; const gap = c.agg ? 1.6 : 3;
@@ -508,7 +565,9 @@ function update(dt) {
   if (S.sL) S.lastL = S.time; if (S.sR) S.lastR = S.time;
   wallHit();
   // ШІ
-  for (let n = 0, cap = carCap(); n < 8 && cars.length < cap; n++) newCar(cars.length < 12 && !S.started);
+  let nav = avCount(); const acap = avCap();
+  for (let n = 0, cap = carCap(); n < 8 && cars.length - nav < cap; n++) newCar(cars.length < 12 && !S.started);
+  for (let n = 0; n < 6 && nav < acap; n++, nav++) newAvCar(nav < acap * .4);
   jamStep(dt);
   S.started = true;
   buildStatics();
@@ -794,14 +853,52 @@ function pedB(p, x, y, k) {
 }
 function cycB(c, x, y, k, ph) { if (TY[c.ty].sco) { X.strokeStyle = '#222'; X.lineWidth = Math.max(1.5, .07 * k); X.beginPath(); X.moveTo(x - .35 * k, y - .12 * k); X.lineTo(x + .3 * k, y - .12 * k); X.lineTo(x + .38 * k, y - 1.15 * k); X.stroke(); circ(x - .35 * k, y - .1 * k, .1 * k, '#111'); circ(x + .32 * k, y - .1 * k, .1 * k, '#111'); pedB({ k: 0, col: 'rgb(' + c.col + ')', ph: 0 }, x, y - .15 * k, k); return; } X.strokeStyle = '#222'; X.lineWidth = 2; X.beginPath(); X.ellipse(x, y - .35 * k, .07 * k, .35 * k, 0, 0, TAU); X.stroke(); pedB({ k: 0, col: c.col.length ? 'rgb(' + c.col + ')' : '#c33', ph }, x, y - .3 * k, k * .9); }
 function camB(x, y, k) { const r = .4 * k; if (r < 1.5) return; X.fillStyle = '#777'; X.fillRect(x - r * .08, y - 3.2 * k, r * .16, 3.2 * k); X.fillStyle = '#ccc'; X.fillRect(x - r * 1.3, y - 3.2 * k - r, r * 2.6, r * 1.4); circ(x, y - 3.2 * k - r * .3, r * .45, '#112'); circ(x + r * .8, y - 3.2 * k - r * .6, r * .15, '#f33'); }
+/* ---------- v12: кузови різних моделей ---------- */
+function carBody(c, T, col, s, co, mini) {
+  const m = T.m, w = c.w, l = c.l, b = T.b, t = T.t, sd = ((c.col[0] * 7 + c.col[1] * 13 + c.col[2] * 3 + c.ty * 5) | 0) & 255;
+  const lo = m === 'suv' ? .48 : m === 'sp' ? .27 : .35;
+  const dr = m ? ({ ex: .1, sp: .06, cl: .08, hb: .04, wg: .04 }[m] || 0) : (c.ty === 0 || c.ty === 6 || c.ty === 7 ? .1 : c.ty === 1 ? .05 : 0);
+  const near = !mini && Math.abs(c.x - CX) + Math.abs(c.y - CY) < 55;
+  const bx = (d, lat, ww, ll, z0, z1, rgb) => box(c.x + s * d + co * lat, c.y + co * d - s * lat, c.h, ww, ll, z0, z1, rgb);
+  const glass = [70, 100, 130], dark = [26, 26, 30], silver = [172, 174, 180];
+  const roofC = T.taxi || T.police || !t ? col : sd % 7 === 0 ? [28, 28, 32] : sd % 7 === 1 ? [232, 232, 232] : col;
+  if (m === 'pk') {                                    /* кабіна + кузов-платформа */
+    const fl = l * .58, bl = l - fl;
+    bx(l / 2 - fl / 2, 0, w, fl, lo, b, col);
+    bx(-l / 2 + bl / 2, 0, w * .92, bl, lo, b - .5, [38, 38, 42]);
+    for (const e of [-1, 1]) bx(-l / 2 + bl / 2, e * (w / 2 - .05), .1, bl, lo, b - .02, col);
+    bx(-l / 2 + .05, 0, w, .1, lo, b - .02, col);
+  } else {
+    bx(0, 0, w, l, lo, t ? b - dr : b, col);
+    if (t && dr) bx(l * ((T.a + T.c) / 2 - .5), 0, w, l * (T.c - T.a + .1), b - dr, b, col);
+  }
+  const len = t ? l * (T.c - T.a) : 0, d0 = t ? l * ((T.a + T.c) / 2 - .5) : 0;
+  if (t) {                                             /* скло + дах трохи коротший → «скошене» лобове */
+    bx(d0, 0, w * .9, len, b, t, glass);
+    bx(d0, 0, w * .92, len * .78, t - .07, t, roofC);
+    if (near && (m === 'suv' || m === 'wg' || m === 'mv')) for (const e of [-1, 1]) bx(d0, e * w * .38, .05, len * .8, t, t + .06, dark);
+    if (near) for (const e of [-1, 1]) bx(l * (T.c - .5) - .15, e * (w / 2 + .1), .16, .12, b, b + .15, col);   /* дзеркала */
+  }
+  if (m === 'sp') { bx(-l / 2 + .22, 0, w * .96, .34, b + .2, b + .27, dark); for (const e of [-1, 1]) bx(-l / 2 + .22, e * w * .3, .06, .1, b - dr, b + .2, dark); }
+  if (m === 'mini') {
+    for (const e of [-1, 1]) bx(-.2, e * (w / 2 + .012), .03, l * .62, 1.3, 2, [58, 82, 108]);
+    bx(l / 2 + .01, 0, w * .9, .04, 1.25, 2.1, glass); bx(-l / 2 - .01, 0, w * .8, .04, 1.4, 2, glass);
+  }
+  if (m === 'van') bx(l / 2 + .01, 0, w * .88, .04, 1.2, 1.95, glass);
+  if (!(t === 0 && l > 7)) { bx(l / 2 - .02, 0, w * .98, .26, .3, .52, dark); bx(-l / 2 + .02, 0, w * .98, .26, .3, .52, dark); }   /* бампери */
+  if (near) {
+    for (const sx of [-1, 1]) for (const sy of [-.62, .62]) bx(sy * l * .5, sx * (w * .5 + .13), .05, .42, .1, .5, silver);   /* диски */
+    if (!(t === 0 && l > 7)) { bx(l / 2 + .005, 0, w * .34, .03, .55, .75, dark); bx(l / 2 + .13, 0, .5, .02, .36, .5, [236, 236, 228]); bx(-l / 2 - .13, 0, .5, .02, .38, .52, [236, 236, 228]); }   /* решітка і номери */
+  }
+}
 function carItems(c, mini) {
   const T = TY[c.ty], s = Math.sin(c.h), co = Math.cos(c.h);
   let col = c.col; if (T.sbus) col = [245, 200, 20]; if (T.taxi) col = [235, 200, 30]; if (T.police) col = [235, 235, 240]; if (T.amb) col = [245, 245, 245];
   if (!mini && !CASTONLY && Math.abs(c.x - CX) + Math.abs(c.y - CY) < 110) { blob(c.x, c.y, c.h, c.w * 1.34, c.l * 1.14, .17); blob(c.x, c.y, c.h, c.w * 1.06, c.l * .99, .26); }
   if (!mini) for (const sx of [-1, 1]) for (const sy of [-.62, .62]) box(c.x + co * sx * c.w * .5 + s * sy * c.l * .5, c.y - s * sx * c.w * .5 + co * sy * c.l * .5, c.h, .28, .75, 0, .6, [12, 12, 14]);
   box(c.x, c.y, c.h, c.w * .8, c.l * .9, .15, .45, [20, 20, 22]);
-  box(c.x, c.y, c.h, c.w, c.l, .35, T.b, col);
-  if (T.t) { const m = c.l * ((T.a + T.c) / 2 - .5); box(c.x + s * m, c.y + co * m, c.h, c.w * .88, c.l * (T.c - T.a), T.b, T.t, [80, 110, 140]); }
+  carBody(c, T, col, s, co, mini);
+  if (!mini && (T.police || T.taxi)) for (const e of [-1, 1]) box(c.x + co * e * (c.w / 2 + .012), c.y - s * e * (c.w / 2 + .012), c.h, .03, c.l * .72, .52, .78, T.police ? [30, 70, 200] : [20, 20, 20]);
   if (T.taxi) box(c.x, c.y, c.h, .5, .3, T.t, T.t + .2, [250, 250, 200]);
   if (T.police) box(c.x, c.y, c.h, .7, .25, T.t, T.t + .18, [30, 80, 230]);
   if (T.amb) { box(c.x, c.y, c.h, c.w * 1.02, c.l * .5, 1, 1.3, [220, 30, 30]); const bl = (S.time * 6 | 0) % 2; box(c.x, c.y, c.h, 1.2, .35, T.b, T.b + .2, bl ? [255, 40, 40] : [40, 80, 255]); }
@@ -1144,7 +1241,7 @@ function lotOf(i, j) {
   for (const strict of [true, false]) for (const [, n] of order) { if (taken.length >= need) break; const s = spots[n]; if (s.free || strict && taken.some(o => touch(o, s))) continue; s.free = true; taken.push(s); }
   spots.forEach((s, n) => {
     if (s.free) return;
-    const q = hs(i + n, j * 3 + n, 191), ty = q > .78 ? 2 : q > .56 ? 1 : 0, par = kind === 'parallel', shift = (hs(n, i, 192) - .5) * (par ? .3 : .16);
+    const q = hs(i + n, j * 3 + n, 191), ty = PKT[(q * 977 | 0) % PKT.length], par = kind === 'parallel', shift = (hs(n, i, 192) - .5) * (par ? .3 : .16);
     s.car = { x: s.x + (par ? shift : Math.cos(s.h) * shift), y: s.y - (par ? 0 : Math.sin(s.h) * shift), h: s.h + (hs(n, j, 193) > .5 && kind !== 'angle' ? PI : 0), l: TY[ty].l * .96, w: 1.76, v: 0, ty, col: COLS[(q * 97 | 0) % COLS.length], brake: false, dmg: 0, park: 1 };
   });
   for (const p of posts) { p.h = 0; p.v = 0; p.w = p.pillar ? .55 : p.small ? 1.2 : 1.6; p.l = p.pillar ? .55 : p.small ? 1.6 : 8; }
@@ -1988,11 +2085,24 @@ function ownDents() {
 
 /* ---------- приладова панель ---------- */
 function gauge(c, cx, cy, r, max, val, step, lab, red, unit) {
-  c.fillStyle = '#0b0f14'; c.strokeStyle = '#666'; c.lineWidth = 3; c.beginPath(); c.arc(cx, cy, r, 0, 7); c.fill(); c.stroke();
-  const a0 = .75 * PI, a1 = 2.25 * PI;
-  for (let v = 0; v <= max; v += step) { const a = a0 + (a1 - a0) * v / max; c.strokeStyle = red && v >= red ? '#e33' : '#ddd'; c.lineWidth = 2; c.beginPath(); c.moveTo(cx + Math.cos(a) * r * .82, cy + Math.sin(a) * r * .82); c.lineTo(cx + Math.cos(a) * r * .95, cy + Math.sin(a) * r * .95); c.stroke(); c.fillStyle = '#ddd'; c.font = '11px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(lab ? v / 1000 : v, cx + Math.cos(a) * r * .68, cy + Math.sin(a) * r * .68); }
-  c.fillStyle = '#9ab'; c.fillText(unit, cx, cy + r * .5);
-  const a = a0 + (a1 - a0) * Math.min(val, max) / max; c.strokeStyle = '#f33'; c.lineWidth = 3; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.cos(a) * r * .85, cy + Math.sin(a) * r * .85); c.stroke(); c.fillStyle = '#ccc'; c.beginPath(); c.arc(cx, cy, 5, 0, 7); c.fill();
+  let gr = c.createRadialGradient(cx - r * .3, cy - r * .4, r * .1, cx, cy, r * 1.08); gr.addColorStop(0, '#b8c0c9'); gr.addColorStop(.5, '#444a52'); gr.addColorStop(1, '#0c0e11');
+  c.fillStyle = gr; c.beginPath(); c.arc(cx, cy, r + 6, 0, 7); c.fill();
+  gr = c.createRadialGradient(cx, cy - r * .25, r * .1, cx, cy, r); gr.addColorStop(0, '#22334a'); gr.addColorStop(1, '#04070b');
+  c.fillStyle = gr; c.beginPath(); c.arc(cx, cy, r, 0, 7); c.fill();
+  const a0 = .75 * PI, a1 = 2.25 * PI, at = v => a0 + (a1 - a0) * v / max;
+  if (red) { c.strokeStyle = 'rgba(235,50,50,.85)'; c.lineWidth = r * .07; c.beginPath(); c.arc(cx, cy, r * .9, at(red), a1); c.stroke(); }
+  c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineCap = 'butt';
+  for (let v = 0; v <= max; v += step) {
+    const a = at(v), rd = red && v >= red; c.strokeStyle = rd ? '#ff6a5a' : '#e8eef5'; c.lineWidth = 2.2;
+    c.beginPath(); c.moveTo(cx + Math.cos(a) * r * .8, cy + Math.sin(a) * r * .8); c.lineTo(cx + Math.cos(a) * r * .94, cy + Math.sin(a) * r * .94); c.stroke();
+    if (v + step / 2 < max) { const b2 = at(v + step / 2); c.strokeStyle = 'rgba(200,210,225,.55)'; c.lineWidth = 1; c.beginPath(); c.moveTo(cx + Math.cos(b2) * r * .87, cy + Math.sin(b2) * r * .87); c.lineTo(cx + Math.cos(b2) * r * .94, cy + Math.sin(b2) * r * .94); c.stroke(); }
+    c.fillStyle = rd ? '#ff8a7a' : '#dfe7f0'; c.font = '11px sans-serif'; c.fillText(lab ? v / 1000 : v, cx + Math.cos(a) * r * .66, cy + Math.sin(a) * r * .66);
+  }
+  c.fillStyle = '#8fa3b8'; c.font = '10px sans-serif'; c.fillText(unit, cx, cy + r * .56);
+  if (!lab) { c.fillStyle = '#fff'; c.font = 'bold 20px sans-serif'; c.fillText(Math.round(val), cx, cy + r * .33); }
+  const a = at(Math.min(val, max)), ca = Math.cos(a), sa = Math.sin(a);
+  c.save(); c.shadowColor = 'rgba(255,70,50,.95)'; c.shadowBlur = 9; c.strokeStyle = '#ff4638'; c.lineWidth = 3; c.lineCap = 'round'; c.beginPath(); c.moveTo(cx - ca * r * .14, cy - sa * r * .14); c.lineTo(cx + ca * r * .86, cy + sa * r * .86); c.stroke(); c.restore();
+  gr = c.createRadialGradient(cx - 2, cy - 2, 1, cx, cy, 8); gr.addColorStop(0, '#eee'); gr.addColorStop(1, '#555'); c.fillStyle = gr; c.beginPath(); c.arc(cx, cy, 7, 0, 7); c.fill();
 }
 const gc = $('gauges').getContext('2d');
 let stnTxt = '';
@@ -2121,7 +2231,7 @@ function tp(x, y, h) {
   S.tpN = (S.tpN || 0) + 1; SUR = []; S.nextSur = S.time + 35;
   Object.assign(S, { x, y, px: x, py: y, h, speed: 0, steer: 0, inZ: false, ent: null, minSp: 99, pol: null, started: false, ambSp: 0, tLane: 0, tSp: 0, sL: false, sR: false, haz: false, k0: segKind(x, y), dist: dist_(Math.floor(x / B), Math.floor(y / B)) });
   S.nextAcc = S.time + 90; S.nextPol = S.time + 110; S.nextAmb = S.time + 70; S.nextJ = S.time + 25;
-  cars.length = 0; S.jam = null; S.nextJam = S.time + 45; S.chk = 0; trams.length = 0; TP = []; peds.length = 0; birds.length = 0; walkers.length = 0; parts.length = 0;
+  cars.length = 0; S.jam = null; S.nextJam = S.time + 22; S.chk = 0; trams.length = 0; TP = []; peds.length = 0; birds.length = 0; walkers.length = 0; parts.length = 0;
   if (S.mode === 'manual') { S.gear = 0; S.hb = true; } else { S.ag = 'D'; S.hb = false; }
 }
 function mkCar(ty, x, y, h, o) {
@@ -2367,6 +2477,8 @@ function start(mode) {
   else { S.on = true; S.rpm = 900; toast('Пристебни ремінь (B) і їдь: ↑ вперед'); }
 }
 document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { S.season = +b.dataset.s; document.querySelectorAll('[data-s]').forEach(x => x.classList.toggle('sel', x === b)); });
+const SW = [null, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+SW.forEach(k => { const b = document.createElement('button'); if (k === null) { b.textContent = '↺'; b.title = 'Колір за замовчуванням'; b.style.background = '#333'; b.className = 'sel'; } else { b.style.background = 'rgb(' + COLS[k] + ')'; } b.onclick = () => { CARS.forEach((q, i) => { q.col = k === null ? CARS0[i] : COLS[k]; }); document.querySelectorAll('#colPick button').forEach(x => x.classList.toggle('sel', x === b)); }; $('colPick').appendChild(b); });
 document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { S.car = CARS[+b.dataset.c]; document.querySelectorAll('[data-c]').forEach(x => x.classList.toggle('sel', x === b)); });
 $('startM').onclick = () => start('manual'); $('startA').onclick = () => start('auto');
 resize(); requestAnimationFrame(loop);
