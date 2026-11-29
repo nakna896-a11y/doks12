@@ -271,7 +271,7 @@ function spawnPed() {
 function jay(dog) {
   const i = Math.round(S.x / B), j = Math.round(S.y / B), dxz = Math.abs(S.x - i * B), dyz = Math.abs(S.y - j * B);
   if (dxz < RW === dyz < RW) return;
-  const f = 30 + Math.random() * 30, px = S.x + Math.sin(S.h) * f, py = S.y + Math.cos(S.h) * f, sd = Math.random() < .5 ? 1 : -1, kid = Math.random() < .5;
+  const f = 30 + Math.random() * 30, px = S.x + Math.sin(S.h) * f, py = S.y + Math.cos(S.h) * f, sd = Math.random() < .5 ? 1 : -1, kid = false;
   let p;
   if (dxz < RW) { const m = ((py % B) + B) % B; if (Math.min(m, B - m) < RW + 6) return; p = { x: i * B + sd * (RW + 1), y: py, tx: i * B - sd * (RW + 1), ty: py }; }
   else { const m = ((px % B) + B) % B; if (Math.min(m, B - m) < RW + 6) return; p = { x: px, y: j * B + sd * (RW + 1), tx: px, ty: j * B - sd * (RW + 1) }; }
@@ -659,6 +659,16 @@ const camB3 = (x, y) => bill(x, y, 0, 'cam', 1.2, 3.8, 60, (a, b, k) => camB(a, 
 
 /* ---------- фасади та вивіски ---------- */
 function facade(style, night_) {
+  if (style === 'flat') return tex('f_flat' + (night_ ? 'n' : ''), 256, 256, () => {
+    X.fillStyle = night_ ? '#000' : '#ececea'; X.fillRect(0, 0, 256, 256);
+    for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) {
+      const x = a * 64, y = b * 64, balc = a % 2 === 1, on = hs(a, b, 7) > .55;
+      if (night_) { if (on) { X.fillStyle = '#ffd98a'; X.fillRect(x + 15, y + 13, 34, balc ? 22 : 32); } continue; }
+      X.fillStyle = 'rgba(0,0,0,.16)'; X.fillRect(x, y + 62, 64, 2);
+      X.fillStyle = '#fff'; X.fillRect(x + 12, y + 10, 40, balc ? 46 : 38); X.fillStyle = on ? '#52769a' : '#3b5874'; X.fillRect(x + 15, y + 13, 34, balc ? 40 : 32); X.fillStyle = '#fff'; X.fillRect(x + 31, y + 13, 2, balc ? 40 : 32);
+      if (balc) { X.fillStyle = 'rgba(0,0,0,.28)'; X.fillRect(x + 5, y + 58, 56, 5); X.fillStyle = '#b9bec4'; X.fillRect(x + 5, y + 36, 54, 22); X.fillStyle = '#8f969e'; for (let q = 0; q < 6; q++) X.fillRect(x + 9 + q * 9, y + 38, 3, 18); X.fillStyle = '#6d747c'; X.fillRect(x + 5, y + 34, 54, 3); }
+    }
+  }, true);
   return tex('f_' + style + (night_ ? 'n' : ''), 256, 256, () => {
     X.fillStyle = night_ ? '#000' : style === 'glass' ? '#cfe0ee' : style === 'brick' ? '#d9b4a0' : '#e6e6e2'; X.fillRect(0, 0, 256, 256);
     if (!night_ && style === 'brick') { X.strokeStyle = 'rgba(120,60,40,.35)'; X.lineWidth = 1; for (let y = 0; y < 256; y += 8) { X.beginPath(); X.moveTo(0, y); X.lineTo(256, y); X.stroke(); for (let x = (y / 8 % 2) * 8; x < 256; x += 16) { X.beginPath(); X.moveTo(x, y); X.lineTo(x, y + 8); X.stroke(); } } }
@@ -697,6 +707,47 @@ function shop(cx, cy, w, l, nx, ny, id, rgb) {
   poly([[fx - (ny ? along / 2 - .4 : 0), fy - (nx ? along / 2 - .4 : 0), 3.05], [fx + (ny ? along / 2 - .4 : 0), fy + (nx ? along / 2 - .4 : 0), 3.05], [fx + (ny ? along / 2 - .4 : 0) + nx * 1.1, fy + (nx ? along / 2 - .4 : 0) + ny * 1.1, 2.7], [fx - (ny ? along / 2 - .4 : 0) + nx * 1.1, fy - (nx ? along / 2 - .4 : 0) + ny * 1.1, 2.7]], col(bg));
   decal(fx + nx * .1, fy + ny * .1, 3.2, Math.min(along - 1, 9), 1.5, nx, ny, board(name, name, bg), { lit: .35 + nightV * .65 });
 }
+
+/* ---------- багатоквартирні будинки ---------- */
+const FLATC = [[236, 218, 184], [214, 222, 230], [238, 190, 158], [206, 224, 198], [240, 232, 214], [196, 206, 226], [232, 206, 140], [220, 196, 214]];
+const floorsOf = (i, j, q) => hs(i * 7 + q, j * 11 - q, 180) > .66 ? 9 : 6;
+/* будинок на n поверхів; (nx, ny) — бік із під’їздами та вивіскою */
+function flats(cx, cy, w, l, n, ci, nx, ny, id) {
+  const top = .8 + n * 3, rgb = FLATC[ci % FLATC.length], accent = [[170, 82, 60], [74, 110, 150], [88, 128, 82], [150, 100, 60]][ci % 4];
+  box(cx, cy, 0, w, l, 0, .8, [128, 122, 114]);
+  house(cx, cy, w, l, .8, top, rgb, 'flat');
+  box(cx, cy, 0, w + .45, l + .45, top, top + .55, accent);
+  const along = ny ? w : l, half = (ny ? l : w) / 2, fx = cx + nx * half, fy = cy + ny * half, tx = ny ? 1 : 0, ty = nx ? 1 : 0;
+  /* кольорові смуги сходових клітин і надбудови на даху */
+  for (const e of [-.25, .25]) { box(fx + tx * along * e + nx * .09, fy + ty * along * e + ny * .09, 0, ny ? 1.7 : .14, nx ? 1.7 : .14, .8, top + .55, accent); box(cx + tx * along * e, cy + ty * along * e, 0, 3, 3, top + .55, top + 2.4, mul(rgb, .86)); }
+  if (Math.hypot(fx - CX, fy - CY) > 150 || (CX - fx) * nx + (CY - fy) * ny <= 0) return;
+  for (const e of [-.25, .25]) {
+    const px = fx + tx * along * e, py = fy + ty * along * e;
+    decal(px + nx * .2, py + ny * .2, 0, 1.7, 2.5, nx, ny, tex('entry', 96, 144, () => { X.fillStyle = '#d7d2c8'; X.fillRect(0, 0, 96, 144); X.fillStyle = '#5a3a28'; X.fillRect(12, 20, 72, 124); X.fillStyle = '#2d1d14'; X.fillRect(47, 20, 3, 124); X.fillStyle = '#cfa84a'; X.fillRect(38, 80, 6, 12); X.fillRect(53, 80, 6, 12); }), { lit: nightV * .4 });
+    box(px + nx * .75, py + ny * .75, 0, ny ? 2.6 : 1.5, nx ? 2.6 : 1.5, 2.65, 2.82, [110, 112, 118]);
+  }
+  if (id % 3 === 0) { const [name, bg] = SHOPS[id % SHOPS.length]; decal(fx + nx * .22, fy + ny * .22, 3, Math.min(8, along * .38), 1.3, nx, ny, board(name, name, bg), { lit: .35 + nightV * .65 }); }
+  decal(fx + tx * (along / 2 - 1.5) + nx * .22, fy + ty * (along / 2 - 1.5) + ny * .22, 3.1, 1.7, .85, nx, ny, tex('num' + (id % 40), 96, 48, () => { X.fillStyle = '#14406e'; X.fillRect(0, 0, 96, 48); txt(String(2 + id % 40), 48, 26, 32, '#fff'); }), { lit: .4 });
+}
+function playground(x, y) {
+  rect(x - 9, y - 7, x + 9, y + 7, S.season === 2 ? '#dfe6ea' : '#d2a86a', .008);
+  for (const e of [-1.6, 1.6]) box(x - 4 + e, y, 0, .16, .16, 0, 2.5, [40, 110, 180]); box(x - 4, y, 0, 3.4, .16, 2.4, 2.56, [40, 110, 180]); for (const e of [-.7, .7]) { box(x - 4 + e, y, 0, .06, .06, .6, 2.4, [70, 70, 74]); box(x - 4 + e, y, 0, .7, .4, .55, .65, [210, 60, 50]); }
+  box(x + 4, y - 1.5, 0, 1.4, 1.4, 1.4, 1.55, [230, 160, 40]); for (const [a, b] of [[-.6, -.6], [.6, -.6], [-.6, .6], [.6, .6]]) box(x + 4 + a, y - 1.5 + b, 0, .14, .14, 0, 2.3, [190, 60, 50]); cone(x + 4, y - 1.5, 1.25, 2.3, 3.2, [60, 140, 80], 4, PI / 4);
+  poly([[x + 3.5, y - .8, 1.5], [x + 4.5, y - .8, 1.5], [x + 4.5, y + 2.4, .2], [x + 3.5, y + 2.4, .2]], [240, 200, 40]);
+}
+/* житловий квартал: 6- та 9-поверхівки по периметру, двір усередині */
+function estate(i, j, mini) {
+  const mx = (i + .5) * B, my = (j + .5) * B, near = Math.hypot(mx - CX, my - CY), base = (hs(i, j, 181) * FLATC.length) | 0;
+  let q = 0;
+  for (const [nx, ny] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) for (const e of [-1, 1]) {
+    const t = e * 14, x = mx + (nx ? nx * 33 : t), y = my + (ny ? ny * 33 : t);
+    flats(x, y, nx ? 12 : 23, ny ? 12 : 23, floorsOf(i, j, q), base + (q >> 1), nx, ny, (hs(i + q, j - q, 182) * 997) | 0); q++;
+  }
+  if (mini || near > 150) return;
+  playground(mx, my); for (const e of [-1, 1]) { bench(mx + e * 11, my + 3, -e); bench(mx + e * 11, my - 3, -e); lamp(mx + e * 13, my + 11, 1, 0); }
+  for (let k = 0; k < 10; k++) { const a = k * TAU / 10 + .3; plant(mx + Math.sin(a) * 19, my + Math.cos(a) * 19, .75 + hs(i, k, 183) * .3, Math.abs(k + i)); }
+}
+const byMall = (i, j) => isMall(i - 1, j) || isMall(i + 1, j) || isMall(i, j - 1) || isMall(i, j + 1) || isMall(i - 1, j - 1) || isMall(i + 1, j - 1) || isMall(i - 1, j + 1) || isMall(i + 1, j + 1);
 
 /* ---------- рослини, ліхтарі, дрібниці ---------- */
 const leafC = v => S.season === 2 ? [[225, 233, 236], [240, 244, 246]][v % 2] : S.season === 1 ? [[196, 99, 26], [224, 147, 43], [168, 66, 26], [190, 160, 40]][v % 4] : [[48, 124, 52], [66, 148, 60], [40, 108, 48], [90, 150, 55]][v % 4];
@@ -766,7 +817,8 @@ function blockB(i, j, mini) {
     if (near < 170) { for (let k = 0; k < 6; k++) fir(a0 + 8 + k * 13, b0 + 3, .9); }
     return;
   }
-  const kind = R_(137);
+  const kind = R_(137), home = byMall(i, j) || dk === 'normal' && kind <= .84 || dk === 'water' || dk === 'center' && kind <= .84 && hs(i, j, 184) > .65 || (dk === 'private' || dk === 'industry') && hs(i, j, 185) > .75;
+  if (home) return estate(i, j, mini);
   if (dk === 'private') {
     for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) {
       const hx = a0 + 9 + a * 20.5, hy = b0 + 9 + b * 20.5, q = (a * 4 + b), v = hs(i * 9 + a, j * 9 + b, 138); if (mini && (a % 3 && b % 3)) continue;
@@ -867,10 +919,12 @@ function isMall(i, j) {
   if (railB(i, j) || tunB(i, j) || isWater(i, j) || isWater(i - 1, j) || hs(i, j, 8) > .88) return false;
   return !(hs(i, j, 1) > .6 || hs(i, j, 60) > .8 || hs(i, j, 31) > .8 || hs(i + 1, j, 7) > .82 || hs(i + 1, j, 80) > .85 || hs(i + 1, j, 50) > .9);
 }
-const spotFree = (i, j, r, k) => !aisleCol(k) && hs(i * 31 + r, j * 17 + k, 160) > .74;
+const isleCol = k => k === 5 || k === 18; /* острівці з деревами */
+const spotFree = (i, j, r, k) => !aisleCol(k) && !isleCol(k) && hs(i * 31 + r, j * 17 + k, 160) > .6;
 const spotRect = (i, j, r, k) => [i * B + MU + k * MW, j * B + MROWS[r][0], i * B + MU + (k + 1) * MW, j * B + MROWS[r][1]];
 function mallCars(i, j) {
   for (let r = 0; r < MROWS.length; r++) for (let k = 0; k < MN; k++) {
+    if (isleCol(k)) { const [a0, b0, a1, b1] = spotRect(i, j, r, k), x = (a0 + a1) / 2, y = (b0 + b1) / 2; if (Math.abs(x - S.x) < 75 && Math.abs(y - S.y) < 75) STAT.push({ x, y, h: 0, l: 4.6, w: 2.2, v: 0, isle: 1 }); continue; }
     if (aisleCol(k) || spotFree(i, j, r, k)) continue; const [x0, y0, x1, y1] = spotRect(i, j, r, k), x = (x0 + x1) / 2, y = (y0 + y1) / 2;
     if (Math.abs(x - S.x) > 75 || Math.abs(y - S.y) > 75) continue;
     const q = hs(r + i, k + j, 161), ty = q > .8 ? 2 : q > .6 ? 1 : 0;
@@ -898,7 +952,12 @@ function mallB(i, j, mini) {
     const [v0, v1] = MROWS[r];
     for (let k = 0; k <= MN; k++) if (k !== 12) rect(X0 + MU + k * MW - .06, Y0 + v0, X0 + MU + k * MW + .06, Y0 + v1, '#e8e8e8', .03);
     const base = MROWS[r][2] > 0 ? v1 : v0; rect(X0 + MU, Y0 + base - .06, X0 + MU + 11 * MW, Y0 + base + .06, '#e8e8e8', .031); rect(X0 + MU + 13 * MW, Y0 + base - .06, X0 + MU + MN * MW, Y0 + base + .06, '#e8e8e8', .031);
-    for (let k = 0; k < 3; k++) if (spotFree(i, j, r, k)) { const [x0, y0, x1, y1] = spotRect(i, j, r, k); rect(x0 + .2, y0 + .3, x1 - .2, y1 - .3, '#2563b0', .02); }
+  }
+  /* пішохідний перехід до входу, в’їзна арка, таблички секторів */
+  for (let u = 52; u < 68; u += 1.5) rect(X0 + u, Y0 + 66.2, X0 + u + .8, Y0 + 69.4, '#f2f2f2', .032);
+  if (near < 150) {
+    for (const u of [52, 68]) { box(X0 + u, Y0 + 8.4, 0, .3, .3, 0, 3, [70, 74, 82]); decal(X0 + u, Y0 + 8.18, 2.5, 1.2, 1.2, 0, -1, tex('inP', 96, 96, () => { X.fillStyle = '#1b5fd0'; X.fillRect(0, 0, 96, 96); txt('P', 48, 40, 60, '#fff'); txt('⬆', 48, 80, 26, '#fff'); }), { lit: .5 }); lamp(X0 + u, Y0 + 68, 1, 0); }
+    for (const [v, a] of [[27.5, 'А'], [46, 'Б']]) for (const [u, n] of [[38, 1], [82, 2]]) { box(X0 + u, Y0 + v, 0, .1, .1, 0, 2.5, [90, 94, 102]); for (const e of [-1, 1]) decal(X0 + u, Y0 + v + e * .08, 2.5, .95, .95, 0, e, tex('sec' + a + n, 64, 64, () => { X.fillStyle = '#14406e'; X.fillRect(0, 0, 64, 64); txt(a + n, 32, 34, 32, '#fff'); }), { lit: .4 }); }
   }
   /* стрілки проїздів, ліхтарі, клумби, прапори */
   for (const v of [18.2, 36.7, 55.2]) for (let u = 24; u < 90; u += 22) { rect(X0 + u, Y0 + v - .15, X0 + u + 3, Y0 + v + .15, '#f4d03f', .03); flat([[X0 + u + 3, Y0 + v - .6, .03], [X0 + u + 4.4, Y0 + v, .03], [X0 + u + 3, Y0 + v + .6, .03]], '#f4d03f'); }
@@ -948,11 +1007,7 @@ function surprise(kind) {
   const hd = ax === 'v' ? (dir > 0 ? 0 : PI) : (dir > 0 ? PI / 2 : -PI / 2);
   const d = Math.max(24, Math.abs(S.speed) / 3.6 * 2.6);
   if (segKind(...at(d, 0)) === 'tunnel') return false;
-  if (kind === 'ball') {
-    const a = at(d, 6), b = at(d, -9); SUR.push({ k: 'ball', x: a[0], y: a[1], vx: (b[0] - a[0]) / 3, vy: (b[1] - a[1]) / 3, t: 6 });
-    setTimeout(() => { if (!S.run) return; const c = at(d + .5, 7.5), e = at(d + .5, -8); peds.push({ x: c[0], y: c[1], tx: e[0], ty: e[1], k: 1, sp: 2.6, col: '#ff5fa0', ph: 0, cw: false }); }, 700);
-    toast('⚽ М’яч на дорозі! За ним може вибігти дитина', 'bad');
-  } else if (kind === 'door') {
+  if (kind === 'door') {
     const a = at(d + 4, 3.1); SUR.push({ k: 'door', x: a[0], y: a[1], h: hd, open: 0, t: 14, car: { x: a[0], y: a[1], h: hd, ty: 0, w: 1.8, l: 4.5, col: [60, 90, 170], brake: false, dmg: 0 } });
     toast('🅿 Припаркована машина біля краю. Тримай боковий інтервал!', 'bad');
   } else {
@@ -962,11 +1017,10 @@ function surprise(kind) {
   return true;
 }
 function surStep(dt, sp) {
-  if (!EX && !S.mall && S.time > (S.nextSur || 35) && sp > 18 && onRoad(S.x, S.y)) S.nextSur = surprise(['ball', 'door', 'brake'][Math.random() * 3 | 0]) ? S.time + 40 + Math.random() * 30 : S.time + 4;
+  if (!EX && !isMall(Math.floor(S.x / B), Math.floor(S.y / B)) && S.time > (S.nextSur || 35) && sp > 18 && onRoad(S.x, S.y)) S.nextSur = surprise(['door', 'brake'][Math.random() * 2 | 0]) ? S.time + 40 + Math.random() * 30 : S.time + 4;
   for (let n = SUR.length - 1; n >= 0; n--) {
     const o = SUR[n]; o.t -= dt; if (o.t < 0 || Math.hypot(o.x - S.x, o.y - S.y) > 150) { SUR.splice(n, 1); continue; }
-    if (o.k === 'ball') { o.x += o.vx * dt; o.y += o.vy * dt; if (!o.hit && Math.hypot(o.x - S.x, o.y - S.y) < 1.7 && sp > 3) { o.hit = true; o.vx *= -1.5; o.vy *= -1.5; thud(); fine(5, 'Наїзд на м’яч! Біля м’яча можуть бути діти'); } }
-    else {
+    {
       const dist = Math.hypot(o.x - S.x, o.y - S.y);
       if (dist < Math.max(16, sp * .55)) o.go = true;
       if (o.go && o.open < 1) { if (o.open === 0) toast('🚪 Відчиняються дверцята!', 'bad'); o.open = Math.min(1, o.open + dt * 2.2); }
@@ -979,22 +1033,18 @@ function surStep(dt, sp) {
 }
 function surDraw(mini) {
   for (const o of SUR) {
-    if (o.k === 'ball') { const z = .35 + Math.abs(Math.sin(S.time * 7)) * .35; sprite(o.x, o.y, z - .35, .75, .75, tex('ball', 64, 64, () => { circ(32, 32, 31, '#111'); circ(32, 32, 28, '#fff'); const pent = (x, y, r) => { X.fillStyle = '#161616'; X.beginPath(); for (let k = 0; k < 5; k++) X.lineTo(x + Math.sin(k * TAU / 5) * r, y - Math.cos(k * TAU / 5) * r); X.fill(); }; pent(32, 32, 10); for (let k = 0; k < 5; k++) { const a = k * TAU / 5, px = 32 + Math.sin(a) * 23, py = 32 - Math.cos(a) * 23; pent(px, py, 6); X.strokeStyle = '#333'; X.lineWidth = 1.5; X.beginPath(); X.moveTo(32 + Math.sin(a) * 10, 32 - Math.cos(a) * 10); X.lineTo(px, py); X.stroke(); } })); }
-    else { carItems(o.car, mini); if (o.door) { box(o.door.x, o.door.y, o.door.h, .12, 1.2, .35, 1.05, [90, 130, 215]); box(o.door.x, o.door.y, o.door.h, .08, 1, 1.05, 1.4, [150, 190, 215]); } }
+    { carItems(o.car, mini); if (o.door) { box(o.door.x, o.door.y, o.door.h, .12, 1.2, .35, 1.05, [90, 130, 215]); box(o.door.x, o.door.y, o.door.h, .08, 1, 1.05, 1.4, [150, 190, 215]); } }
   }
 }
 
-/* ---------- місія: припаркуйся біля ТЦ ---------- */
+/* ---------- парковка біля ТЦ ---------- */
 function goMall(i, j) {
   tp(i * B + 61.6, j * B + 9.5, 0);
-  const free = []; for (let r = 1; r < 5; r++) for (let k = 5; k < MN - 5; k++) if (spotFree(i, j, r, k)) free.push([r, k]);
-  const [r, k] = free.length ? free[Math.random() * free.length | 0] : [1, 10];
-  S.mall = { i, j, r, k };
-  toast('🛍 Припаркуйся біля ТЦ на будь-якому вільному місці. Зелене місце дає найбільше балів!');
+  toast('🛍 Постав авто на будь-яке вільне місце й підніми ручник');
 }
 function mallStep(dt, sp) {
   const c = { i: Math.floor(S.x / B), j: Math.floor(S.y / B) };
-  if (!isMall(c.i, c.j)) { if (S.mall && Math.hypot(S.x - S.mall.i * B - 55, S.y - S.mall.j * B - 40) > 130) S.mall = null; return; }
+  if (!isMall(c.i, c.j)) return;
   if (sp > 22 && S.y - c.j * B < 70 && can('lot', 8)) fine(3, 'На парковці їдь повільно (не швидше 20 км/год)');
   if (!(S.hb && sp < .5)) { S.parked = null; return; }
   const P = corners(PL());
@@ -1002,8 +1052,8 @@ function mallStep(dt, sp) {
     const [x0, y0, x1, y1] = spotRect(c.i, c.j, r, k);
     if (!spotFree(c.i, c.j, r, k) || !P.every(p => p[0] > x0 - .2 && p[0] < x1 + .2 && p[1] > y0 - .3 && p[1] < y1 + .3)) continue;
     const key = 'm' + c.i + ',' + c.j + ',' + r + ',' + k; if (S.parked === key || done[key]) return;
-    S.parked = key; done[key] = 1; const goal = S.mall && S.mall.i === c.i && S.mall.j === c.j && S.mall.r === r && S.mall.k === k, pts = goal ? 20 : 10;
-    S.score += pts; $('score').textContent = 'Бали: ' + S.score; toast((goal ? '🎯 Саме те місце! +' : '✅ Гарно припарковано! +') + pts, 'ok'); tone(660, .15, 'sine', .1); tone(880, .3, 'sine', .1, .16); if (goal) S.mall = null; return;
+    S.parked = key; done[key] = 1; 
+    S.score += 10; $('score').textContent = 'Бали: ' + S.score; toast('✅ Гарно припарковано! +10', 'ok'); tone(660, .15, 'sine', .1); tone(880, .3, 'sine', .1, .16); return;
   }
 }
 
@@ -1123,9 +1173,8 @@ function render(cx2, w, h, cam, foc, mini) {
   const ci = Math.round(CX / B), cj = Math.round(CY / B);
   world(mini, ci, cj);
   for (const c of cars) if (Math.hypot(c.x - CX, c.y - CY) < (mini ? 150 : 260)) { if (c.cyc) cycB3(c, c.x, c.y); else carItems(c, mini); }
-  for (const o of STAT) if (Math.hypot(o.x - CX, o.y - CY) < (mini ? 70 : 150)) { if (o.ob) { box(o.x, o.y, 0, o.w * .35, o.l, .25, 1, (o.y / 5 | 0) % 2 ? [235, 120, 20] : [240, 240, 240]); cone(o.x - 1.1, o.y, .4, 0, .9, [240, 110, 20], 6); } else carItems(o, mini || Math.hypot(o.x - CX, o.y - CY) > 55); }
+  for (const o of STAT) if (Math.hypot(o.x - CX, o.y - CY) < (mini ? 70 : 150)) { if (o.isle) { box(o.x, o.y, 0, o.w, o.l, 0, .3, [196, 192, 182]); box(o.x, o.y, 0, o.w - .35, o.l - .35, .3, .38, S.season === 2 ? [236, 242, 246] : [82, 140, 66]); if (!mini) { tree(o.x, o.y, .75, Math.abs(o.y | 0) % 4); bush(o.x, o.y - 1.5, .6); bush(o.x, o.y + 1.5, .6); } } else if (o.ob) { box(o.x, o.y, 0, o.w * .35, o.l, .25, 1, (o.y / 5 | 0) % 2 ? [235, 120, 20] : [240, 240, 240]); cone(o.x - 1.1, o.y, .4, 0, .9, [240, 110, 20], 6); } else carItems(o, mini || Math.hypot(o.x - CX, o.y - CY) > 55); }
   surDraw(mini);
-  if (S.mall && !mini) { const [x0, y0, x1, y1] = spotRect(S.mall.i, S.mall.j, S.mall.r, S.mall.k); rect(x0 + .12, y0 + .12, x1 - .12, y1 - .12, '#27c46a', .028); const p = .5 + .2 * Math.sin(S.time * 4); cone((x0 + x1) / 2, (y0 + y1) / 2, .55, 4.2 + p, 3 + p, [46, 220, 110], 8); }
   for (const t of trams) for (let k = 0; k < 3; k++) { const tx = t.x - t.dir * k * 8.6; box(tx, t.y, PI / 2, 2.4, 8.4, .5, 3.4, k ? [235, 235, 240] : [215, 45, 45]); box(tx, t.y, PI / 2, 2.46, 8, 1.6, 2.6, [60, 85, 115]); box(tx, t.y, PI / 2, 2.2, 7, .15, .5, [30, 30, 34]); }
   if (S.pol) { carItems(S.pol.car, mini); if (!mini) regB3('y', S.pol.x, S.pol.y); }
   if (S.view === 2 && !mini) carItems({ x: S.x, y: S.y, h: S.h, ty: S.car.ty, w: S.car.w, l: S.car.l, col: S.car.col, brake: !!keys.ArrowDown, dmg: S.dmg }, false);
@@ -1285,7 +1334,7 @@ function feel(dt, sp) {
   const accel = (sp - (S.sp0 || 0)) / Math.max(dt, .001); S.sp0 = sp;
   if (accel < -28 && sp > 12 && S.shake < .1 && can('screech', 2.5)) noise(.45, 1700, .12);
   const d = dist_(Math.floor(S.x / B), Math.round(S.y / B));
-  if (d !== S.dist) { S.dist = d; if (!S.mall && can('dist', 12)) toast('📍 ' + DN[d]); }
+  if (d !== S.dist) { S.dist = d; if (can('dist', 12)) toast('📍 ' + DN[d]); }
 }
 const DN = { center: 'Центр', private: 'Приватний сектор', normal: 'Спальний район', industry: 'Промзона', water: 'Набережна' };
 
@@ -1322,7 +1371,7 @@ const noTun = (i, j) => !(hs(i, j, 22) > .93);
 const clean = (i, j) => !railB(i - 1, j) && !(hs(i, j, 9) > .93) && !tunB(i - 1, j) && !tunB(i, j);
 const quiet = (i, j) => clean(i, j) && !(hs(i, j, 50) > .9) && rule(i, j, 'v') !== 'round';
 function tp(x, y, h) {
-  S.tpN = (S.tpN || 0) + 1; SUR = []; S.mall = null; S.nextSur = S.time + 35;
+  S.tpN = (S.tpN || 0) + 1; SUR = []; S.nextSur = S.time + 35;
   Object.assign(S, { x, y, px: x, py: y, h, speed: 0, steer: 0, inZ: false, ent: null, minSp: 99, pol: null, started: false, ambSp: 0, tLane: 0, tSp: 0, sL: false, sR: false, haz: false, k0: segKind(x, y), dist: dist_(Math.floor(x / B), Math.floor(y / B)) });
   S.nextAcc = S.time + 90; S.nextPol = S.time + 110; S.nextAmb = S.time + 70; S.nextJ = S.time + 25;
   cars.length = 0; trams.length = 0; TP = []; peds.length = 0; birds.length = 0; walkers.length = 0; parts.length = 0;
@@ -1341,7 +1390,7 @@ const SITS = [
   ['par', '🅿️ Екзамен: паралельна парковка'], ['bay', '🅿️ Екзамен: заднім ходом між авто'], ['round', '↻ Кругове перехрестя'], ['tram', '🚋 Трамвай і зупинка'],
   ['works', '🚧 Дорожні роботи'], ['sbus', '🚌 Шкільний автобус'], ['bikes', '🚲 Велосипедист і самокат'], ['jam', '🚗 Пробка і аварія'],
   ['police', '👮 Поліція: документи'], ['tunnel', '🚇 Тунель'], ['bridge', '🌉 Міст'], ['sto', '🔧 СТО (ремонт)'], ['gas', '⛽ АЗС'],
-  ['mall', '🛍 ТЦ: велика парковка'], ['ball', '⚽ Несподіванка: м’яч'], ['door', '🚪 Несподіванка: дверцята'], ['brake', '🛑 Різке гальмування попереду'],
+  ['mall', '🛍 ТЦ: велика парковка'], ['normal', '🏢 Житлові квартали (6 і 9 поверхів)'], ['door', '🚪 Несподіванка: дверцята'], ['brake', '🛑 Різке гальмування попереду'],
   ['center', '🏙 Центр'], ['private', '🏡 Приватний сектор'], ['industry', '🏭 Промзона'], ['water', '🌊 Набережна']
 ];
 function goSit(id) {
@@ -1360,10 +1409,11 @@ function goSit(id) {
   else if (id === 'tunnel') at((i, j) => hs(i, j, 22) > .93 && !railB(i, j - 1) && !railB(i, j) && !tunB(i - 1, j - 1) && !(hs(i, j - 1, 50) > .9), (cx, cy) => north(cx, cy - 24));
   else if (id === 'bridge') at((i, j) => isWater(i - 1, j) && isWater(i, j) && clean(i, j) && clean(i, j - 1), (cx, cy) => north(cx, cy - 24));
   else if (id === 'mall') at((i, j) => isMall(i, j), (cx, cy, i, j) => goMall(i, j));
-  else if (id === 'ball' || id === 'door' || id === 'brake') at((i, j) => quiet(i, j) && quiet(i, j + 1) && !isMall(i, j) && !isWater(i, j), (cx, cy) => { north(cx, cy + 22); const n = S.tpN; setTimeout(() => { if (n === S.tpN && S.run) surprise(id); }, 1600); });
+  else if (id === 'door' || id === 'brake') at((i, j) => quiet(i, j) && quiet(i, j + 1) && !isMall(i, j) && !isWater(i, j), (cx, cy) => { north(cx, cy + 22); const n = S.tpN; setTimeout(() => { if (n === S.tpN && S.run) surprise(id); }, 1600); });
   else if (id === 'sto') at((i, j) => hasSTO(i, j) && quiet(i, j), (cx, cy) => { tp(cx - LN, cy + 100, PI); toast('СТО праворуч: заїдь на синій майданчик і заглуши двигун'); });
   else if (id === 'gas') at((i, j) => hs(i, j, 7) > .82 && quiet(i, j), (cx, cy) => { tp(cx - LN, cy + 60, PI); toast('АЗС праворуч: заїдь і заглуши двигун'); });
   else if (id === 'center') { const high = (i, j) => dist_(i, j) === 'center' && !isMall(i, j) && !isWater(i, j) && !tunB(i, j) && !railB(i, j) && !(hs(i, j, 8) > .88) && hs(i, j, 137) <= .84; at((i, j) => high(i, j) && high(i - 1, j) && high(i, j + 1) && high(i - 1, j + 1) && quiet(i, j), (cx, cy) => { north(cx, cy + 20); toast('📍 ' + DN[id]); }); }
+  else if (id === 'normal') { const home = (i, j) => dist_(i, j) === 'normal' && !isMall(i, j) && !isWater(i, j) && !tunB(i, j) && !railB(i, j) && !(hs(i, j, 8) > .88) && hs(i, j, 137) <= .84; at((i, j) => home(i, j) && home(i - 1, j) && home(i, j + 1) && home(i - 1, j + 1) && quiet(i, j), (cx, cy) => { north(cx, cy + 20); toast('📍 ' + DN[id]); }); }
   else at((i, j) => dist_(i, j) === id && dist_(i - 1, j) === id && clean(i, j) && (id !== 'water' || (isWater(i, j) && !isWater(i - 1, j))), (cx, cy) => { north(cx, cy + 20); toast('📍 ' + DN[id]); });
 }
 function openSit() { if (!S.run || !$('quiz').hidden) return; const o = $('sit'); o.hidden = !o.hidden; S.paused = !o.hidden; }
